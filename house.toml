@@ -1,0 +1,61 @@
+# All options are marked with:
+#  [R] REQUIRED - Option must be present, or program will stop and highlight
+#  [O] OPTIONAL - Option has fallback, so may be omitted
+
+[house]
+# Total conditioned floor area.
+# [O] If omitted, calculated from the sum of defined rooms.
+conditioned_area_ft2 = 1750
+
+# Default mounting height for sensors (ft).
+# [R] Used when an individual sensor does not specify a height.
+default_sensor_height_ft = 4.0
+
+# [R] Capacity of conditioning equipment
+furnace_capacity_w = 20000.0
+ac_capacity_w = 12500.0
+
+
+[house.thermostat_location]
+# [R] Which room the thermostat is in, for its default sensor
+room = "living_room"
+# [O] Thermostat installation height, if omitted will use default_sensor_height_ft
+sensor_height_ft = 4
+
+# Each room must be defined by:
+#  floor - [R] floor level in home (valid options: basement, ground, second, third)
+#  area_ft2 - [R] total area of room
+#  ceiling_height_ft - [R] height of ceiling in room
+#  exposure - [R] external wall direction (any combination of: north, south, east, west)
+#  sensor_height_ft - [O] temperature sensor height in room
+
+[house.rooms.kitchen]
+floor = "ground"
+area_ft2 = 270
+ceiling_height_ft = 8
+exposure = ["south"]
+
+[house.rooms.living_room]
+floor = "ground"
+area_ft2 = 375
+ceiling_height_ft = 12
+exposure = ["north", "west"]
+
+[house.rooms.bedroom_1]
+floor = "ground"
+area_ft2 = 200
+ceiling_height_ft = 8
+exposure = ["south", "east"]
+sensor_height_ft = 6
+
+[house.rooms.bedroom_2]
+floor = "second"
+area_ft2 = 150
+ceiling_height_ft = 8
+exposure = ["east"]
+
+[house.rooms.bedroom_3]
+floor = "second"
+area_ft2 = 150
+ceiling_height_ft = 8
+exposure = ["north"]

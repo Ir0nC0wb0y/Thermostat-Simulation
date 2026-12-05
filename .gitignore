@@ -1,7 +1,13 @@
+# Outputs
+output/
+
 # Byte-compiled / optimized / DLL files
 __pycache__/
 *.py[codz]
 *$py.class
+
+# Virtual Environment
+.venv/
 
 # C extensions
 *.so

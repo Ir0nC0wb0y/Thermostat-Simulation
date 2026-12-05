@@ -1,0 +1,51 @@
+# All options are marked with:
+#  [R] REQUIRED - Option must be present, or program will stop and highlight
+#  [O] OPTIONAL - Option has fallback, so may be omitted
+
+[plotting]
+# [R] Display each plot in a Matplotlib window after it is generated.
+show_plots = true
+
+# [R] Save each plot as an image file.
+save_plots = true
+
+# [R] Relative paths are resolved from the project root.
+output_directory = "output/plots"
+
+# [R] Image resolution when saving plots.
+dpi = 300
+
+[thermostat]
+# Setpoints, timing, sensor weights, predictive controls, etc.
+
+# [R] Valid modes:
+#   - fan_only (non-active temperature)
+#   - cool     (cooling only)
+#   - heat     (heating only)
+#   - auto     (dual set point)
+#   - smart    (single set point)
+mode = "smart"
+
+# REQUIRED depending on mode:
+# heat: heat_setpoint_f
+# cool: cool_setpoint_f
+# auto: heat_setpoint_f and cool_setpoint_f
+# smart: smart_setpoint_f
+# fan_only: none
+heat_setpoint_f = 69.0
+cool_setpoint_f = 74.0
+smart_setpoint_f = 72.0
+
+# REQUIRED: List of additional room sensors to ingest, thermostat has its own default sensor.
+# Use [] if no additional sensors are desired.
+sensors = []
+
+
+
+[environment]
+# Outdoor weather conditions
+# Eventually:
+#    minimum and maximum temperatures,
+#    solar conditions,
+#    humidity,
+#    wind, etc.
