@@ -1,65 +1,763 @@
 
-"""Load and validate application configuration."""
-
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
+import math
 import tomllib
 
 
-@dataclass(frozen=True)
-class PlotConfig:
-    """Plot display and file-output settings."""
+# ===========================================================================
+# Exceptions
+# ===========================================================================
 
+class ConfigError(ValueError):
+    """Raised when a configuration file is missing or invalid."""
+
+
+# ===========================================================================
+# Configuration data classes
+# ===========================================================================
+
+@dataclass
+class PlottingConfig:
     show_plots: bool
     save_plots: bool
     output_directory: Path
     dpi: int
 
 
-def load_plot_config(config_path: Path | None = None) -> PlotConfig:
-    """Load plotting settings from the project's config.toml.
+@dataclass
+class ThermostatConfig:
+    mode: str
+    heat_setpoint_c: float | None
+    cool_setpoint_c: float | None
+    smart_setpoint_c: float | None
+    sensors: tuple[str, ...]
 
-    Relative output paths are resolved from the project root (the directory
-    containing config.toml), not from the process's current working directory.
-    """
-    if config_path is None:
-        project_root = Path(__file__).resolve().parent.parent
-        config_path = project_root / "config.toml"
-    else:
-        config_path = Path(config_path).expanduser().resolve()
-        project_root = config_path.parent
 
-    if not config_path.is_file():
-        raise FileNotFoundError(f"Configuration file not found: {config_path}")
+@dataclass
+class RoomConfig:
+    name: str
+    floor: str
+    area_m2: float
+    ceiling_height_m: float
+    exposure: tuple[str, ...]
+    sensor_height_m: float | None
 
-    with config_path.open("rb") as config_file:
-        config_data = tomllib.load(config_file)
+    @property
+    def volume_m3(self) -> float:
+        return self.area_m2 * self.ceiling_height_m
 
-    plotting = config_data.get("plotting", {})
-    if not isinstance(plotting, dict):
-        raise ValueError("The [plotting] section in config.toml must be a table.")
 
-    show_plots = plotting.get("show_plots", False)
-    save_plots = plotting.get("save_plots", True)
-    output_directory = plotting.get("output_directory", "output/plots")
-    dpi = plotting.get("dpi", 300)
+@dataclass
+class ThermostatLocationConfig:
+    room: str
+    sensor_height_m: float
 
-    if not isinstance(show_plots, bool):
-        raise ValueError("'plotting.show_plots' must be true or false.")
-    if not isinstance(save_plots, bool):
-        raise ValueError("'plotting.save_plots' must be true or false.")
-    if not isinstance(output_directory, str) or not output_directory.strip():
-        raise ValueError("'plotting.output_directory' must be a non-empty string.")
-    if not isinstance(dpi, int) or isinstance(dpi, bool) or dpi <= 0:
-        raise ValueError("'plotting.dpi' must be a positive integer.")
 
-    output_path = Path(output_directory).expanduser()
-    if not output_path.is_absolute():
-        output_path = project_root / output_path
+@dataclass
+class HouseConfig:
+    furnace_capacity_w: float
+    ac_capacity_w: float
+    conditioned_area_m2: float
+    remainder_area_m2: float
+    default_sensor_height_m: float
+    thermostat_location: ThermostatLocationConfig
+    rooms: dict[str, RoomConfig]
 
-    return PlotConfig(
+
+@dataclass
+class SimulationConfig:
+    plotting: PlottingConfig
+    thermostat: ThermostatConfig
+    house: HouseConfig
+    environment: dict[str, Any]
+    project_root: Path
+
+
+# ===========================================================================
+# Unit conversions
+# ===========================================================================
+
+def fahrenheit_to_celsius(value: float) -> float:
+    return (value - 32.0) * 5.0 / 9.0
+
+
+def feet_to_meters(value: float) -> float:
+    return value * 0.3048
+
+
+def square_feet_to_square_meters(value: float) -> float:
+    return value * 0.09290304
+
+
+# ===========================================================================
+# Validation helpers
+# ===========================================================================
+
+def _get_table(data: dict, key: str, location: str) -> dict:
+    """Retrieve a required TOML table."""
+
+    value = data.get(key)
+
+    if not isinstance(value, dict):
+        raise ConfigError(
+            f"Missing or invalid [{location}] table."
+        )
+
+    return value
+
+
+def _required(data: dict, key: str, location: str) -> Any:
+    """Retrieve a required configuration option."""
+
+    if key not in data:
+        raise ConfigError(
+            f"Missing required option '{key}' in [{location}]."
+        )
+
+    return data[key]
+
+
+def _string(value: Any, name: str) -> str:
+    """Validate a non-empty string."""
+
+    if not isinstance(value, str) or not value.strip():
+        raise ConfigError(
+            f"'{name}' must be a non-empty string."
+        )
+
+    return value.strip()
+
+
+def _number(value: Any, name: str) -> float:
+    """Validate a finite numeric value."""
+
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ConfigError(
+            f"'{name}' must be a number."
+        )
+
+    result = float(value)
+
+    if not math.isfinite(result):
+        raise ConfigError(
+            f"'{name}' must be finite."
+        )
+
+    return result
+
+
+def _positive(value: Any, name: str) -> float:
+    """Validate a number greater than zero."""
+
+    result = _number(value, name)
+
+    if result <= 0:
+        raise ConfigError(
+            f"'{name}' must be greater than zero."
+        )
+
+    return result
+
+
+def _nonnegative(value: Any, name: str) -> float:
+    """Validate a number greater than or equal to zero."""
+
+    result = _number(value, name)
+
+    if result < 0:
+        raise ConfigError(
+            f"'{name}' cannot be negative."
+        )
+
+    return result
+
+
+def _boolean(value: Any, name: str) -> bool:
+    """Validate a boolean value."""
+
+    if not isinstance(value, bool):
+        raise ConfigError(
+            f"'{name}' must be true or false."
+        )
+
+    return value
+
+
+def _resolve_path(path: str | Path, project_root: Path) -> Path:
+    """Resolve a path relative to the project root."""
+
+    path = Path(path)
+
+    if not path.is_absolute():
+        path = project_root / path
+
+    return path.resolve()
+
+
+# ===========================================================================
+# TOML loading
+# ===========================================================================
+
+def _load_toml(path: Path, description: str) -> dict:
+    """Load and parse a TOML file."""
+
+    try:
+        with path.open("rb") as file:
+            data = tomllib.load(file)
+
+    except FileNotFoundError:
+        raise ConfigError(
+            f"Could not find {description}: {path}"
+        ) from None
+
+    except IsADirectoryError:
+        raise ConfigError(
+            f"{description} path points to a directory: {path}"
+        ) from None
+
+    except tomllib.TOMLDecodeError as error:
+        raise ConfigError(
+            f"Invalid TOML in {description} ({path}): {error}"
+        ) from error
+
+    return data
+
+
+# ===========================================================================
+# Plotting configuration
+# ===========================================================================
+
+def _load_plotting(
+    config_data: dict,
+    project_root: Path,
+) -> PlottingConfig:
+
+    section = _get_table(
+        config_data, "plotting", "plotting"
+    )
+
+    show_plots = _boolean(
+        _required(section, "show_plots", "plotting"),
+        "show_plots",
+    )
+
+    save_plots = _boolean(
+        _required(section, "save_plots", "plotting"),
+        "save_plots",
+    )
+
+    output_directory = _string(
+        _required(section, "output_directory", "plotting"),
+        "output_directory",
+    )
+
+    dpi = _required(section, "dpi", "plotting")
+
+    if isinstance(dpi, bool) or not isinstance(dpi, int) or dpi <= 0:
+        raise ConfigError(
+            "'dpi' must be a positive integer."
+        )
+
+    return PlottingConfig(
         show_plots=show_plots,
         save_plots=save_plots,
-        output_directory=output_path.resolve(),
+        output_directory=_resolve_path(
+            output_directory, project_root
+        ),
         dpi=dpi,
+    )
+
+
+# ===========================================================================
+# Thermostat configuration
+# ===========================================================================
+
+def _load_thermostat(config_data: dict) -> ThermostatConfig:
+
+    section = _get_table(
+        config_data, "thermostat", "thermostat"
+    )
+
+    mode = _string(
+        _required(section, "mode", "thermostat"),
+        "thermostat.mode",
+    ).lower()
+
+    valid_modes = {
+        "fan_only",
+        "cool",
+        "heat",
+        "auto",
+        "smart",
+    }
+
+    if mode not in valid_modes:
+        raise ConfigError(
+            f"Invalid thermostat mode '{mode}'. "
+            f"Valid modes: {', '.join(sorted(valid_modes))}."
+        )
+
+    # Determine which setpoints are required for the selected mode.
+    required_setpoints = {
+        "fan_only": (),
+        "cool": ("cool_setpoint_f",),
+        "heat": ("heat_setpoint_f",),
+        "auto": ("heat_setpoint_f", "cool_setpoint_f"),
+        "smart": ("smart_setpoint_f",),
+    }
+
+    setpoint_names = (
+        "heat_setpoint_f",
+        "cool_setpoint_f",
+        "smart_setpoint_f",
+    )
+
+    setpoints = {}
+
+    for name in setpoint_names:
+
+        if name in required_setpoints[mode]:
+            value = _number(
+                _required(section, name, "thermostat"),
+                f"thermostat.{name}",
+            )
+
+            setpoints[name] = fahrenheit_to_celsius(value)
+
+        else:
+            # Unused setpoints are intentionally ignored.
+            setpoints[name] = None
+
+    # In auto mode, cooling must be set above heating.
+    heat = setpoints["heat_setpoint_f"]
+    cool = setpoints["cool_setpoint_f"]
+
+    if mode == "auto" and cool <= heat:
+        raise ConfigError(
+            "In auto mode, cool_setpoint_f must be greater "
+            "than heat_setpoint_f."
+        )
+
+    # Additional room sensors ingested by the thermostat.
+    sensors = _required(
+        section, "sensors", "thermostat"
+    )
+
+    if not isinstance(sensors, list):
+        raise ConfigError(
+            "thermostat.sensors must be a list of room names."
+        )
+
+    sensors = tuple(
+        _string(sensor, "thermostat.sensors entry")
+        for sensor in sensors
+    )
+
+    if len(sensors) != len(set(sensors)):
+        raise ConfigError(
+            "thermostat.sensors contains duplicate room names."
+        )
+
+    return ThermostatConfig(
+        mode=mode,
+        heat_setpoint_c=heat,
+        cool_setpoint_c=cool,
+        smart_setpoint_c=setpoints["smart_setpoint_f"],
+        sensors=sensors,
+    )
+
+
+# ===========================================================================
+# House and room configuration
+# ===========================================================================
+
+def _load_house(
+    house_data: dict,
+    sensor_rooms: tuple[str, ...],
+) -> HouseConfig:
+
+    # All physical house properties, including HVAC equipment,
+    # are defined in house.toml.
+    house = _get_table(
+        house_data, "house", "house"
+    )
+
+    # -----------------------------------------------------------------------
+    # HVAC equipment
+    # -----------------------------------------------------------------------
+
+    furnace_capacity = _nonnegative(
+        _required(house, "furnace_capacity_w", "house"),
+        "furnace_capacity_w",
+    )
+
+    ac_capacity = _nonnegative(
+        _required(house, "ac_capacity_w", "house"),
+        "ac_capacity_w",
+    )
+
+    # -----------------------------------------------------------------------
+    # Default sensor height
+    # -----------------------------------------------------------------------
+
+    default_sensor_height = feet_to_meters(
+        _positive(
+            _required(
+                house,
+                "default_sensor_height_ft",
+                "house",
+            ),
+            "default_sensor_height_ft",
+        )
+    )
+
+    # -----------------------------------------------------------------------
+    # Rooms
+    # -----------------------------------------------------------------------
+
+    rooms_data = _get_table(
+        house, "rooms", "house.rooms"
+    )
+
+    if not rooms_data:
+        raise ConfigError(
+            "At least one room must be defined."
+        )
+
+    valid_floors = {
+        "basement",
+        "ground",
+        "second",
+        "third",
+    }
+
+    valid_exposures = {
+        "north",
+        "south",
+        "east",
+        "west",
+    }
+
+    rooms: dict[str, RoomConfig] = {}
+
+    for room_name, room_data in rooms_data.items():
+
+        if not isinstance(room_data, dict):
+            raise ConfigError(
+                f"Room '{room_name}' must be a TOML table."
+            )
+
+        # Floor
+        floor = _string(
+            _required(room_data, "floor", room_name),
+            f"{room_name}.floor",
+        ).lower()
+
+        if floor not in valid_floors:
+            raise ConfigError(
+                f"Room '{room_name}' has invalid floor '{floor}'. "
+                f"Valid floors: {', '.join(sorted(valid_floors))}."
+            )
+
+        # Area
+        area = square_feet_to_square_meters(
+            _positive(
+                _required(room_data, "area_ft2", room_name),
+                f"{room_name}.area_ft2",
+            )
+        )
+
+        # Ceiling height
+        ceiling_height = feet_to_meters(
+            _positive(
+                _required(
+                    room_data,
+                    "ceiling_height_ft",
+                    room_name,
+                ),
+                f"{room_name}.ceiling_height_ft",
+            )
+        )
+
+        # Exposure
+        exposure_data = _required(
+            room_data, "exposure", room_name
+        )
+
+        if not isinstance(exposure_data, list) or not exposure_data:
+            raise ConfigError(
+                f"Room '{room_name}' must have at least one "
+                "exposure direction."
+            )
+
+        exposure = tuple(
+            _string(
+                direction,
+                f"{room_name}.exposure entry",
+            ).lower()
+            for direction in exposure_data
+        )
+
+        invalid_exposure = set(exposure) - valid_exposures
+
+        if invalid_exposure:
+            raise ConfigError(
+                f"Room '{room_name}' has invalid exposure "
+                f"directions: {', '.join(sorted(invalid_exposure))}."
+            )
+
+        if len(exposure) != len(set(exposure)):
+            raise ConfigError(
+                f"Room '{room_name}' has duplicate exposure directions."
+            )
+
+        # -------------------------------------------------------------------
+        # Room sensor
+        # -------------------------------------------------------------------
+        # A room has a sensor ONLY when its name appears in
+        # thermostat.sensors.
+        #
+        # sensor_height_ft is optional. If omitted for an installed
+        # sensor, default_sensor_height_ft is used.
+        #
+        # If the room is not in sensor_rooms, its sensor height is None,
+        # regardless of whether sensor_height_ft is present in house.toml.
+
+        sensor_height = None
+
+        if room_name in sensor_rooms:
+
+            height_ft = room_data.get(
+                "sensor_height_ft",
+                house["default_sensor_height_ft"],
+            )
+
+            height_ft = _positive(
+                height_ft,
+                f"{room_name}.sensor_height_ft",
+            )
+
+            sensor_height = feet_to_meters(height_ft)
+
+            if sensor_height > ceiling_height:
+                raise ConfigError(
+                    f"Room '{room_name}' sensor height exceeds "
+                    "the room ceiling height."
+                )
+
+        rooms[room_name] = RoomConfig(
+            name=room_name,
+            floor=floor,
+            area_m2=area,
+            ceiling_height_m=ceiling_height,
+            exposure=exposure,
+            sensor_height_m=sensor_height,
+        )
+
+    # -----------------------------------------------------------------------
+    # Validate thermostat sensor references
+    # -----------------------------------------------------------------------
+
+    for room_name in sensor_rooms:
+
+        if room_name not in rooms:
+            raise ConfigError(
+                f"Thermostat sensor references unknown room "
+                f"'{room_name}'."
+            )
+
+    # -----------------------------------------------------------------------
+    # Thermostat physical location and built-in sensor
+    # -----------------------------------------------------------------------
+
+    location_data = _get_table(
+        house,
+        "thermostat_location",
+        "house.thermostat_location",
+    )
+
+    location_room = _string(
+        _required(
+            location_data,
+            "room",
+            "house.thermostat_location",
+        ),
+        "thermostat_location.room",
+    )
+
+    if location_room not in rooms:
+        raise ConfigError(
+            f"Thermostat location references unknown room "
+            f"'{location_room}'."
+        )
+
+    if "sensor_height_ft" in location_data:
+
+        location_height = feet_to_meters(
+            _positive(
+                location_data["sensor_height_ft"],
+                "thermostat_location.sensor_height_ft",
+            )
+        )
+
+    else:
+        location_height = default_sensor_height
+
+    location_ceiling = rooms[location_room].ceiling_height_m
+
+    if location_height > location_ceiling:
+        raise ConfigError(
+            "Thermostat sensor height exceeds the ceiling height "
+            f"of room '{location_room}'."
+        )
+
+    thermostat_location = ThermostatLocationConfig(
+        room=location_room,
+        sensor_height_m=location_height,
+    )
+
+    # -----------------------------------------------------------------------
+    # Total conditioned area and remainder area
+    # -----------------------------------------------------------------------
+
+    room_area = sum(
+        room.area_m2 for room in rooms.values()
+    )
+
+    if "conditioned_area_ft2" in house:
+
+        conditioned_area = square_feet_to_square_meters(
+            _positive(
+                house["conditioned_area_ft2"],
+                "conditioned_area_ft2",
+            )
+        )
+
+        if conditioned_area < room_area:
+            difference = room_area - conditioned_area
+
+            raise ConfigError(
+                "Total room area exceeds conditioned area by "
+                f"{difference:.2f} m². "
+                "Increase conditioned_area_ft2 or correct room areas."
+            )
+
+    else:
+        # If omitted, conditioned area is the sum of defined rooms.
+        conditioned_area = room_area
+
+    remainder_area = conditioned_area - room_area
+
+    return HouseConfig(
+        furnace_capacity_w=furnace_capacity,
+        # Existing simulation convention: cooling is negative.
+        ac_capacity_w=-ac_capacity,
+        conditioned_area_m2=conditioned_area,
+        remainder_area_m2=remainder_area,
+        default_sensor_height_m=default_sensor_height,
+        thermostat_location=thermostat_location,
+        rooms=rooms,
+    )
+
+
+# ===========================================================================
+# Public configuration loader
+# ===========================================================================
+
+def load_config(
+    config_path: str | Path | None = None,
+    house_path: str | Path | None = None,
+    project_root: str | Path | None = None,
+) -> SimulationConfig:
+    """
+    Load, validate, and convert the simulation configuration.
+
+    By default, config.toml and house.toml are loaded from the
+    project root.
+
+    Relative paths are resolved from the project root.
+
+    Returns:
+        SimulationConfig: Unified configuration object using SI units.
+    """
+
+    # -----------------------------------------------------------------------
+    # Determine project root
+    # -----------------------------------------------------------------------
+
+    if project_root is None:
+        # config.py is located in <project_root>/src/config.py.
+        root = Path(__file__).resolve().parents[1]
+
+    else:
+        root = Path(project_root).resolve()
+
+    # -----------------------------------------------------------------------
+    # Resolve configuration file paths
+    # -----------------------------------------------------------------------
+
+    config_path = _resolve_path(
+        config_path or "config.toml",
+        root,
+    )
+
+    house_path = _resolve_path(
+        house_path or "house.toml",
+        root,
+    )
+
+    # -----------------------------------------------------------------------
+    # Load TOML files
+    # -----------------------------------------------------------------------
+
+    config_data = _load_toml(
+        config_path,
+        "config.toml",
+    )
+
+    house_data = _load_toml(
+        house_path,
+        "house.toml",
+    )
+
+    # -----------------------------------------------------------------------
+    # Build configuration objects
+    # -----------------------------------------------------------------------
+
+    plotting = _load_plotting(
+        config_data,
+        root,
+    )
+
+    thermostat = _load_thermostat(
+        config_data,
+    )
+
+    house = _load_house(
+        house_data,
+        thermostat.sensors,
+    )
+
+    # -----------------------------------------------------------------------
+    # Environment configuration
+    # -----------------------------------------------------------------------
+
+    environment = _get_table(
+        config_data,
+        "environment",
+        "environment",
+    )
+
+    # -----------------------------------------------------------------------
+    # Return unified configuration
+    # -----------------------------------------------------------------------
+
+    return SimulationConfig(
+        plotting=plotting,
+        thermostat=thermostat,
+        house=house,
+        environment=environment,
+        project_root=root,
     )
