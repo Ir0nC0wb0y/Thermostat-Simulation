@@ -7,6 +7,10 @@
 # [O] If omitted, calculated from the sum of defined rooms.
 conditioned_area_ft2 = 1750
 
+# Default ceiling height.
+# [R] Used for any room without ceiling_height_ft for volume caclulations
+default_ceiling_height_ft = 8
+
 # Default mounting height for sensors (ft).
 # [R] Used when an individual sensor does not specify a height.
 default_sensor_height_ft = 4.0
@@ -25,14 +29,13 @@ sensor_height_ft = 4
 # Each room must be defined by:
 #  floor - [R] floor level in home (valid options: basement, ground, second, third)
 #  area_ft2 - [R] total area of room
-#  ceiling_height_ft - [R] height of ceiling in room
+#  ceiling_height_ft - [O] height of ceiling in room, fallback default_ceiling_height_ft
 #  exposure - [R] external wall direction (any combination of: north, south, east, west)
 #  sensor_height_ft - [O] temperature sensor height in room
 
 [house.rooms.kitchen]
 floor = "ground"
 area_ft2 = 270
-ceiling_height_ft = 8
 exposure = ["south"]
 
 [house.rooms.living_room]
@@ -44,18 +47,15 @@ exposure = ["north", "west"]
 [house.rooms.bedroom_1]
 floor = "ground"
 area_ft2 = 200
-ceiling_height_ft = 8
 exposure = ["south", "east"]
 sensor_height_ft = 6
 
 [house.rooms.bedroom_2]
 floor = "second"
 area_ft2 = 150
-ceiling_height_ft = 8
 exposure = ["east"]
 
 [house.rooms.bedroom_3]
 floor = "second"
 area_ft2 = 150
-ceiling_height_ft = 8
 exposure = ["north"]
