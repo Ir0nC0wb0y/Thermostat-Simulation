@@ -19,26 +19,27 @@ dpi = 300
 # Setpoints, timing, sensor weights, predictive controls, etc.
 
 # [R] Valid modes:
-#   - fan_only (non-active temperature)
+#   - off      (no heating, cooling, or fan)
+#   - fan_only (continuous fan, no temperature control)
 #   - cool     (cooling only)
 #   - heat     (heating only)
 #   - auto     (dual set point)
-#   - smart    (single set point)
-mode = "auto"
+#   - smart    (existing predictive single-setpoint control)
+mode = "smart"
 
 # REQUIRED depending on mode:
-# off: no response to temperature
 # heat: heat_setpoint_f
 # cool: cool_setpoint_f
 # auto: heat_setpoint_f and cool_setpoint_f
 # smart: smart_setpoint_f
-# fan_only: none
+# off / fan_only: none
 heat_setpoint_f = 69.0
 cool_setpoint_f = 74.0
 smart_setpoint_f = 72.0
 
-# Set Point Hysterisis - how far the temperature has to swing beyond the set point before
-# active conditioning begins
+# [O] Temperature offset beyond a conventional heat/cool setpoint that
+# starts conditioning. Conditioning stops at the setpoint.
+# Applies to heat, cool, and auto; smart ignores this parameter.
 set_point_hysterisis_f = 0.5
 
 # REQUIRED: List of additional room sensors to ingest, thermostat has its own default sensor.

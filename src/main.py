@@ -6,7 +6,7 @@ import numpy as np
 import matplotlib.pyplot as plt
 
 from .config import load_config
-from .thermostat import PredictiveThermostat
+from .thermostat import Thermostat
 from .house import House
 from . import environments
 
@@ -67,9 +67,25 @@ def execute_simulation_suite(
         simulation_config.house,
         start_temp=start_temp,
     )
-    thermostat = PredictiveThermostat(
-        target_setpoint=_configured_target_f(simulation_config.thermostat),
+    thermostat_config = simulation_config.thermostat
+    thermostat = Thermostat(
+        mode=thermostat_config.mode,
         sensor_weights=_build_sensor_weights(simulation_config),
+        switching_differential_f=(
+            thermostat_config.switching_differential_c * 9.0 / 5.0
+        ),
+        heat_setpoint_f=(
+            _celsius_to_fahrenheit(thermostat_config.heat_setpoint_c)
+            if thermostat_config.heat_setpoint_c is not None else None
+        ),
+        cool_setpoint_f=(
+            _celsius_to_fahrenheit(thermostat_config.cool_setpoint_c)
+            if thermostat_config.cool_setpoint_c is not None else None
+        ),
+        smart_setpoint_f=(
+            _celsius_to_fahrenheit(thermostat_config.smart_setpoint_c)
+            if thermostat_config.smart_setpoint_c is not None else None
+        ),
     )
 
     monitored_zones = {
@@ -79,6 +95,7 @@ def execute_simulation_suite(
     monitored_outdoor_temp = []
     monitored_relay_actions = []
     monitored_passive_rates = []
+    measured_sensor_history = []
 
     for minute in range(env_instance.total_minutes):
         current_env = env_instance.get_conditions(minute)
@@ -101,9 +118,23 @@ def execute_simulation_suite(
             monitored_zones[name].append(temperature)
 
         monitored_average.append(calculated_avg)
+        measured_sensor_history.append(calculated_avg)
         monitored_outdoor_temp.append(current_env["outdoor_temp"])
         monitored_relay_actions.append(relay_cmd)
-        monitored_passive_rates.append(passive_rate * 60.0)
+
+        # Smart mode supplies its own observer trend. Conventional modes use
+        # a measured 45-minute sensor-blend trend for visualization only.
+        if thermostat_config.mode == "smart":
+            monitored_passive_rates.append(passive_rate * 60.0)
+        else:
+            if len(measured_sensor_history) >= 45:
+                trend_f_per_hour = (
+                    (measured_sensor_history[-1] - measured_sensor_history[-45])
+                    / 44.0
+                ) * 60.0
+            else:
+                trend_f_per_hour = 0.0
+            monitored_passive_rates.append(trend_f_per_hour)
 
     # Time-shifted plotting harness (-12h to +36h).
     time_hours = (np.arange(0, env_instance.total_minutes) - 720) / 60
@@ -128,7 +159,10 @@ def execute_simulation_suite(
         label = name.replace("_", " ").title()
         ax1.plot(time_hours, temperatures, label=label, alpha=0.65)
 
-    target_f = _configured_target_f(simulation_config.thermostat)
+    thermostat_cfg = simulation_config.thermostat
+    mode = thermostat_cfg.mode
+
+    # The sensor blend is useful context in every mode, including off/fan_only.
     ax1.plot(
         time_hours,
         monitored_average,
@@ -136,14 +170,32 @@ def execute_simulation_suite(
         color="#27ae60",
         linewidth=2.5,
     )
-    ax1.axhline(
-        y=target_f,
-        color="#27ae60",
-        linestyle=":",
-        label=f"Target ({target_f:.1f}°F)",
-    )
+
+    # Plot only the setpoints that actually govern the selected mode.
+    if mode == "heat":
+        heat_f = _celsius_to_fahrenheit(thermostat_cfg.heat_setpoint_c)
+        ax1.axhline(heat_f, color="#e74c3c", linestyle=":", label=f"Heat Setpoint ({heat_f:.1f}°F)")
+        mode_detail = f"Heat: {heat_f:.1f}°F · Hysteresis: {thermostat_cfg.switching_differential_c * 9.0 / 5.0:.1f}°F"
+    elif mode == "cool":
+        cool_f = _celsius_to_fahrenheit(thermostat_cfg.cool_setpoint_c)
+        ax1.axhline(cool_f, color="#3498db", linestyle=":", label=f"Cool Setpoint ({cool_f:.1f}°F)")
+        mode_detail = f"Cool: {cool_f:.1f}°F · Hysteresis: {thermostat_cfg.switching_differential_c * 9.0 / 5.0:.1f}°F"
+    elif mode == "auto":
+        heat_f = _celsius_to_fahrenheit(thermostat_cfg.heat_setpoint_c)
+        cool_f = _celsius_to_fahrenheit(thermostat_cfg.cool_setpoint_c)
+        ax1.axhline(heat_f, color="#e74c3c", linestyle=":", label=f"Heat Setpoint ({heat_f:.1f}°F)")
+        ax1.axhline(cool_f, color="#3498db", linestyle=":", label=f"Cool Setpoint ({cool_f:.1f}°F)")
+        mode_detail = f"Heat: {heat_f:.1f}°F · Cool: {cool_f:.1f}°F · Hysteresis: {thermostat_cfg.switching_differential_c * 9.0 / 5.0:.1f}°F"
+    elif mode == "smart":
+        target_f = _celsius_to_fahrenheit(thermostat_cfg.smart_setpoint_c)
+        ax1.axhline(target_f, color="#27ae60", linestyle=":", label=f"Smart Setpoint ({target_f:.1f}°F)")
+        mode_detail = f"Setpoint: {target_f:.1f}°F"
+    else:
+        mode_detail = "No temperature setpoint"
+
+    plot_title = f"{title_text}\nThermostat: {mode.upper()} · {mode_detail}"
     ax1.set_ylabel("Temperature (°F)")
-    ax1.set_title(title_text, fontweight="bold", fontsize=13)
+    ax1.set_title(plot_title, fontweight="bold", fontsize=13)
     ax1.legend(loc="upper right", fontsize="small")
     ax1.grid(True, alpha=0.3)
     ax1.axvline(x=0.0, color="#d35400", linestyle="-", linewidth=2)
@@ -152,7 +204,7 @@ def execute_simulation_suite(
     ax2.plot(
         time_hours,
         monitored_passive_rates,
-        label="Thermostat Temperature Trend",
+        label=("Smart Controller Temperature Trend" if mode == "smart" else "Measured Sensor-Blend Trend (display only)"),
         color="#1abc9c",
         linewidth=1.8,
     )
@@ -160,6 +212,7 @@ def execute_simulation_suite(
     ax2.axvline(x=0.0, color="#d35400", linestyle="-", linewidth=2)
     ax2.axvspan(-12, 0, color="#e74c3c", alpha=0.1)
     ax2.set_ylabel("Rate (°F / Hour)")
+    ax2.legend(loc="upper right", fontsize="small")
     ax2.grid(True, alpha=0.3)
 
     ax3.plot(
@@ -170,7 +223,11 @@ def execute_simulation_suite(
         drawstyle="steps-mid",
     )
     ax3.set_yticks([-1, 0, 1, 2])
-    ax3.set_yticklabels(["COOL", "IDLE", "HEAT", "FAN"])
+    if mode == "off":
+        ax3.set_yticklabels(["COOL", "OFF", "HEAT", "FAN"])
+        ax3.set_ylim(-1.4, 2.4)
+    else:
+        ax3.set_yticklabels(["COOL", "IDLE", "HEAT", "FAN"])
     ax3.axvline(x=0.0, color="#d35400", linestyle="-", linewidth=2)
     ax3.axvspan(-12, 0, color="#e74c3c", alpha=0.1)
     ax3.set_ylabel("Relay State")

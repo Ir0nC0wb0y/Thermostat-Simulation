@@ -31,6 +31,7 @@ class ThermostatConfig:
     heat_setpoint_c: float | None
     cool_setpoint_c: float | None
     smart_setpoint_c: float | None
+    switching_differential_c: float
     sensors: tuple[str, ...]
 
 
@@ -300,6 +301,7 @@ def _load_thermostat(config_data: dict) -> ThermostatConfig:
     ).lower()
 
     valid_modes = {
+        "off",
         "fan_only",
         "cool",
         "heat",
@@ -315,6 +317,7 @@ def _load_thermostat(config_data: dict) -> ThermostatConfig:
 
     # Determine which setpoints are required for the selected mode.
     required_setpoints = {
+        "off": (),
         "fan_only": (),
         "cool": ("cool_setpoint_f",),
         "heat": ("heat_setpoint_f",),
@@ -354,6 +357,19 @@ def _load_thermostat(config_data: dict) -> ThermostatConfig:
             "than heat_setpoint_f."
         )
 
+    # Optional conventional thermostat switching differential. This is the
+    # temperature offset beyond the setpoint that initiates a call for heat
+    # or cooling. The controller shuts off at the setpoint.
+    switching_differential_f = _number(
+        section.get("set_point_hysterisis_f", 0.5),
+        "thermostat.set_point_hysterisis_f",
+    )
+    if switching_differential_f <= 0.0:
+        raise ConfigError(
+            "thermostat.set_point_hysterisis_f must be greater than zero."
+        )
+    switching_differential_c = switching_differential_f * 5.0 / 9.0
+
     # Additional room sensors ingested by the thermostat.
     sensors = _required(
         section, "sensors", "thermostat"
@@ -379,6 +395,7 @@ def _load_thermostat(config_data: dict) -> ThermostatConfig:
         heat_setpoint_c=heat,
         cool_setpoint_c=cool,
         smart_setpoint_c=setpoints["smart_setpoint_f"],
+        switching_differential_c=switching_differential_c,
         sensors=sensors,
     )
 
