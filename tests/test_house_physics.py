@@ -68,7 +68,7 @@ def run_baseline_tests(config):
         rel_tol=1e-9,
     )
 
-    # Air + effective building mass are calculated per zone.
+    # Each zone retains one combined air + effective building-mass node.
     assert all(
         capacity > 0
         for capacity in house.room_thermal_capacity_j_per_k.values()

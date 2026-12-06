@@ -109,7 +109,8 @@ exposure = ["east"]
 floor = "second"
 area_ft2 = 150
 exposure = ["north"]
-# Coarse generic location for seasonal solar geometry (not a property address).
+
+# Coarse generic solar model (not a window/shading model).
 [house.location]
 latitude_deg = 30
 longitude_deg = -85
@@ -117,13 +118,9 @@ timezone = "America/Chicago"
 
 [house.solar]
 enabled = true
-# Generic clear-sky peak irradiance; clouds are represented by scenario weather.
 peak_irradiance_w_m2 = 850.0
 absorptivity = 0.60
-# Fraction of absorbed exterior solar energy that eventually enters the zone.
 inward_gain_fraction = 0.18
-# First-order envelope delay, in minutes.
 thermal_time_constant_minutes = 120.0
-# Generic insulation assumptions (SI R-value, m²·K/W).
 wall_r_value_si = 2.3
 roof_r_value_si = 4.4

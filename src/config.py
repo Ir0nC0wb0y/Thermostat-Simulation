@@ -902,6 +902,8 @@ def _load_house(
     remainder_area = conditioned_area - room_area
     internal_gains = _load_internal_gains(house, set(rooms))
 
+    # Solar position and coarse surface-gain assumptions. Defaults keep older
+    # house.toml files valid while allowing solar to be disabled explicitly.
     location = house.get("location", {})
     if not isinstance(location, dict):
         raise ConfigError("house.location must be a TOML table.")
@@ -914,7 +916,6 @@ def _load_house(
         ZoneInfo(timezone)
     except ZoneInfoNotFoundError:
         raise ConfigError(f"Unknown IANA time zone '{timezone}'.") from None
-
     solar_data = house.get("solar", {})
     if not isinstance(solar_data, dict):
         raise ConfigError("house.solar must be a TOML table.")

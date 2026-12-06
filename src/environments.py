@@ -7,12 +7,13 @@ class FloridaShoulderEnvironment:
         self.total_minutes = 48 * 60
         self.time_axis = np.arange(0, self.total_minutes)
         self.outdoor_temps = 69.0 + 17.0 * np.sin(2 * np.pi * (self.time_axis - 600) / 1440)
-        self.scenario_date = "2026-04-15"
-        self.solar_weather_factor = 0.90
-        self.solar_radiation = np.zeros(self.total_minutes)  # Legacy diagnostic input; house computes solar gains.
+        self.solar_radiation = np.zeros(self.total_minutes)
+        for t in range(self.total_minutes):
+            if 360 < (t % 1440) < 1080: 
+                self.solar_radiation[t] = 2200.0 * np.sin(np.pi * ((t % 1440) - 360) / 720)
 
     def get_conditions(self, minute):
-        return {"outdoor_temp": self.outdoor_temps[minute], "solar_load": self.solar_radiation[minute], "scenario_date": self.scenario_date, "solar_weather_factor": self.solar_weather_factor}
+        return {"outdoor_temp": self.outdoor_temps[minute], "solar_load": self.solar_radiation[minute]}
         
     def get_12h_forecast(self, current_minute):
         end_idx = min(current_minute + 720, self.total_minutes)
@@ -25,12 +26,13 @@ class SummerBurnEnvironment:
         self.total_minutes = 48 * 60
         self.time_axis = np.arange(0, self.total_minutes)
         self.outdoor_temps = 85.0 + 11.0 * np.sin(2 * np.pi * (self.time_axis - 600) / 1440)
-        self.scenario_date = "2026-07-15"
-        self.solar_weather_factor = 1.00
-        self.solar_radiation = np.zeros(self.total_minutes)  # Legacy diagnostic input; house computes solar gains.
+        self.solar_radiation = np.zeros(self.total_minutes)
+        for t in range(self.total_minutes):
+            if 360 < (t % 1440) < 1080: 
+                self.solar_radiation[t] = 2800.0 * np.sin(np.pi * ((t % 1440) - 360) / 720)
 
     def get_conditions(self, minute):
-        return {"outdoor_temp": self.outdoor_temps[minute], "solar_load": self.solar_radiation[minute], "scenario_date": self.scenario_date, "solar_weather_factor": self.solar_weather_factor}
+        return {"outdoor_temp": self.outdoor_temps[minute], "solar_load": self.solar_radiation[minute]}
         
     def get_12h_forecast(self, current_minute):
         end_idx = min(current_minute + 720, self.total_minutes)
@@ -43,12 +45,10 @@ class WinterDipEnvironment:
         self.total_minutes = 48 * 60
         self.time_axis = np.arange(0, self.total_minutes)
         self.outdoor_temps = 44.5 + 10.5 * np.sin(2 * np.pi * (self.time_axis - 400) / 1440)
-        self.scenario_date = "2026-01-15"
-        self.solar_weather_factor = 0.12
-        self.solar_radiation = np.zeros(self.total_minutes) # Dense overcast scenario.
+        self.solar_radiation = np.zeros(self.total_minutes) # Dense cloud cover: Zero radiant energy
 
     def get_conditions(self, minute):
-        return {"outdoor_temp": self.outdoor_temps[minute], "solar_load": self.solar_radiation[minute], "scenario_date": self.scenario_date, "solar_weather_factor": self.solar_weather_factor}
+        return {"outdoor_temp": self.outdoor_temps[minute], "solar_load": self.solar_radiation[minute]}
         
     def get_12h_forecast(self, current_minute):
         end_idx = min(current_minute + 720, self.total_minutes)
