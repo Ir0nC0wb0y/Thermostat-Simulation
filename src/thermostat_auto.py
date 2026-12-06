@@ -27,3 +27,8 @@ class AutoMode:
         if heat_state == 1:
             return heat_state
         return self.cool.process_control_loop(current_indoor_reading)
+
+    def sync_with_equipment(self, actual_state: int) -> None:
+        """Align internal hysteresis latches with the equipment's actual state."""
+        self.heat.relay_state = 1 if actual_state == 1 else 0
+        self.cool.relay_state = -1 if actual_state == -1 else 0

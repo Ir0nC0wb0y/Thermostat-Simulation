@@ -74,7 +74,7 @@ class WrapperTests(unittest.TestCase):
 
     def test_heat_mode_uses_weighted_sensor_blend(self):
         mode = Thermostat("heat", self.weights, 0.5, heat_setpoint_f=69.0)
-        relay, passive_rate, average = mode.process_control_loop(0, self.readings, [])
+        relay, passive_rate, average, requested = mode.process_control_loop(0, self.readings, [])
         self.assertAlmostEqual(average, (70.0 + 68.0 * 0.6) / 1.6)
         self.assertEqual(relay, 0)
         self.assertEqual(passive_rate, 0.0)

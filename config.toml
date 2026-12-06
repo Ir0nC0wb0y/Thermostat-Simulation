@@ -25,7 +25,7 @@ dpi = 300
 #   - heat     (heating only)
 #   - auto     (dual set point)
 #   - smart    (existing predictive single-setpoint control)
-mode = "smart"
+mode = "auto"
 
 # REQUIRED depending on mode:
 # heat: heat_setpoint_f
@@ -45,6 +45,17 @@ set_point_hysterisis_f = 0.5
 # REQUIRED: List of additional room sensors to ingest, thermostat has its own default sensor.
 # Use [] if no additional sensors are desired.
 sensors = []
+
+[thermostat.equipment]
+# All timing values are minutes. Zero disables the corresponding restriction.
+min_active_time = 5
+min_inactive_time = 5
+min_fan_time_per_hour = 0
+min_fan_time = 5
+min_heat_cool_changeover_time = 90
+max_cycles_per_hour = 0
+fan_off_delay = 0
+
 
 
 

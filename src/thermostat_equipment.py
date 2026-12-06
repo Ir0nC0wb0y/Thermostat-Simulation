@@ -1,0 +1,185 @@
+"""Common HVAC runtime and circulation constraints for all thermostat modes."""
+
+from __future__ import annotations
+
+from collections import deque
+import math
+
+
+class ThermostatEquipment:
+    """Translate requested relay states into equipment-permitted states.
+
+    Relay states: -1=cool, 0=idle, 1=heat, 2=fan-only.
+    Time values and simulation timestamps are in minutes. One call represents
+    one simulated minute.
+    """
+
+    def __init__(
+        self,
+        min_active_time: float = 0,
+        min_inactive_time: float = 0,
+        min_fan_time_per_hour: float = 0,
+        min_fan_time: float = 0,
+        min_heat_cool_changeover_time: float = 0,
+        max_cycles_per_hour: int = 0,
+        fan_off_delay: float = 0,
+    ):
+        values = {
+            "min_active_time": min_active_time,
+            "min_inactive_time": min_inactive_time,
+            "min_fan_time_per_hour": min_fan_time_per_hour,
+            "min_fan_time": min_fan_time,
+            "min_heat_cool_changeover_time": min_heat_cool_changeover_time,
+            "fan_off_delay": fan_off_delay,
+        }
+        for name, value in values.items():
+            if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value < 0:
+                raise ValueError(f"{name} must be a finite nonnegative number.")
+        if min_fan_time_per_hour > 60:
+            raise ValueError("min_fan_time_per_hour cannot exceed 60.")
+        if min_fan_time > 60:
+            raise ValueError("min_fan_time cannot exceed 60.")
+        if min_fan_time_per_hour > 0 and min_fan_time <= 0:
+            raise ValueError("min_fan_time must be greater than zero when fan circulation is enabled.")
+        if isinstance(max_cycles_per_hour, bool) or not isinstance(max_cycles_per_hour, int) or max_cycles_per_hour < 0:
+            raise ValueError("max_cycles_per_hour must be a nonnegative integer.")
+
+        self.min_active_time = float(min_active_time)
+        self.min_inactive_time = float(min_inactive_time)
+        self.min_fan_time_per_hour = float(min_fan_time_per_hour)
+        self.min_fan_time = float(min_fan_time)
+        self.min_heat_cool_changeover_time = float(min_heat_cool_changeover_time)
+        self.max_cycles_per_hour = max_cycles_per_hour
+        self.fan_off_delay = float(fan_off_delay)
+
+        self.actual_state = 0
+        self.active_started_at: float | None = None
+        self.inactive_since = 0.0
+        self.last_active_ended_at: float | None = None
+        self.last_active_mode: int | None = None
+        self.fan_history: deque[bool] = deque(maxlen=60)
+        self.cycle_starts: deque[float] = deque()
+        self.last_minute: float | None = None
+
+        self._fan_block_remaining = 0.0
+        self._next_fan_block_at = 0.0
+        self._fan_block_interval = (
+            60.0 / math.ceil(self.min_fan_time_per_hour / self.min_fan_time)
+            if self.min_fan_time_per_hour > 0 else math.inf
+        )
+
+    def _fan_minutes_in_window(self) -> int:
+        return sum(self.fan_history)
+
+    def _start_due_fan_block(self, now: float) -> None:
+        """Schedule evenly spaced minimum-duration blocks across each hour.
+
+        Conditioning and fan-off-delay runtime count toward the rolling-hour
+        requirement. A scheduled block is skipped when the recent fan runtime
+        already satisfies the requirement.
+        """
+        if self.min_fan_time_per_hour <= 0 or now < self._next_fan_block_at:
+            return
+
+        # Advance the cadence even when a block is skipped; this prevents a
+        # missed slot from turning into a burst of back-to-back circulation.
+        while self._next_fan_block_at <= now:
+            self._next_fan_block_at += self._fan_block_interval
+
+        fan_minutes = self._fan_minutes_in_window()
+        # Account for the sample that will leave the rolling window when the
+        # current minute is appended. Otherwise a full window can appear to
+        # meet its target one minute before it actually falls below it.
+        if len(self.fan_history) == 60 and self.fan_history[0]:
+            fan_minutes -= 1
+        if fan_minutes < self.min_fan_time_per_hour:
+            self._fan_block_remaining = max(
+                self._fan_block_remaining, self.min_fan_time
+            )
+
+    def _can_start(self, requested_state: int, now: float) -> bool:
+        if requested_state not in (-1, 1):
+            return False
+
+        if self.last_active_ended_at is not None:
+            inactive_elapsed = now - self.last_active_ended_at
+            if inactive_elapsed < self.min_inactive_time:
+                return False
+            if (
+                self.last_active_mode is not None
+                and requested_state != self.last_active_mode
+                and inactive_elapsed < self.min_heat_cool_changeover_time
+            ):
+                return False
+
+        while self.cycle_starts and now - self.cycle_starts[0] >= 60:
+            self.cycle_starts.popleft()
+        if self.max_cycles_per_hour > 0 and len(self.cycle_starts) >= self.max_cycles_per_hour:
+            return False
+        return True
+
+    def apply(self, requested_state: int, current_minute: float, mode: str) -> int:
+        """Return the actual relay state for this minute."""
+        if requested_state not in (-1, 0, 1, 2):
+            raise ValueError("requested_state must be -1, 0, 1, or 2.")
+        if self.last_minute is not None and current_minute <= self.last_minute:
+            raise ValueError("current_minute must increase on every equipment update.")
+        now = float(current_minute)
+        self.last_minute = now
+        mode = mode.lower()
+
+        if mode in ("off", "fan_only"):
+            if self.actual_state in (-1, 1):
+                self.last_active_ended_at = now
+                self.last_active_mode = self.actual_state
+                self.inactive_since = now
+            actual = 0 if mode == "off" else 2
+            self.actual_state = actual
+            self.active_started_at = None
+            self._fan_block_remaining = 0.0
+            self._record_fan(actual == 2)
+            return actual
+
+        self._start_due_fan_block(now)
+        current_active = self.actual_state in (-1, 1)
+        actual = 0
+
+        if current_active:
+            elapsed_active = now - (
+                self.active_started_at if self.active_started_at is not None else now
+            )
+            if requested_state == self.actual_state or elapsed_active < self.min_active_time:
+                actual = self.actual_state
+            else:
+                # End conditioning before any restart, including an opposite
+                # mode. Both the ordinary off timer and changeover timer begin
+                # at the actual shutdown, not when the thermostat requested it.
+                self.last_active_ended_at = now
+                self.last_active_mode = self.actual_state
+                self.inactive_since = now
+                self.active_started_at = None
+
+        else:
+            if requested_state in (-1, 1) and self._can_start(requested_state, now):
+                actual = requested_state
+                self.active_started_at = now
+                self.cycle_starts.append(now)
+                self._fan_block_remaining = 0.0
+
+        if actual == 0:
+            overrun_due = (
+                self.last_active_ended_at is not None
+                and now - self.last_active_ended_at < self.fan_off_delay
+            )
+            if overrun_due:
+                actual = 2
+            elif self._fan_block_remaining > 0:
+                actual = 2
+                self._fan_block_remaining = max(0.0, self._fan_block_remaining - 1.0)
+
+        self.actual_state = actual
+        self._record_fan(actual in (-1, 1, 2))
+        return actual
+
+    def _record_fan(self, running: bool) -> None:
+        self.fan_history.append(bool(running))

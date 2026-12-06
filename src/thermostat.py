@@ -1,13 +1,14 @@
-"""Thermostat mode selector and common sensor-ingestion wrapper."""
+"""Thermostat mode selector, sensor wrapper, and equipment interface."""
 
 from __future__ import annotations
 
+from .thermostat_equipment import ThermostatEquipment
+
 
 class Thermostat:
-    """Load one thermostat mode and expose a common control-loop interface.
+    """Load a mode controller and apply common equipment constraints.
 
-    Relay states: -1=cool, 0=idle/off, 1=heat, 2=fan-only.
-    Setpoints and switching differential are supplied in degrees Fahrenheit.
+    Relay states: -1=cool, 0=idle, 1=heat, 2=fan-only.
     """
 
     def __init__(
@@ -18,14 +19,27 @@ class Thermostat:
         heat_setpoint_f: float | None = None,
         cool_setpoint_f: float | None = None,
         smart_setpoint_f: float | None = None,
+        equipment_config=None,
     ):
         self.mode = mode.lower()
         self.sensor_weights = dict(sensor_weights)
         if not self.sensor_weights or any(weight <= 0 for weight in self.sensor_weights.values()):
             raise ValueError("At least one positive thermostat sensor weight is required.")
 
+        equipment_config = equipment_config
+        self.equipment = ThermostatEquipment(
+            min_active_time=getattr(equipment_config, "min_active_time", 0),
+            min_inactive_time=getattr(equipment_config, "min_inactive_time", 0),
+            min_fan_time_per_hour=getattr(equipment_config, "min_fan_time_per_hour", 0),
+            min_fan_time=getattr(equipment_config, "min_fan_time", 0),
+            min_heat_cool_changeover_time=getattr(
+                equipment_config, "min_heat_cool_changeover_time", 0
+            ),
+            max_cycles_per_hour=getattr(equipment_config, "max_cycles_per_hour", 0),
+            fan_off_delay=getattr(equipment_config, "fan_off_delay", 0),
+        )
+
         if self.mode == "off":
-            # Off is the absence of an active controller.
             self.controller = None
         elif self.mode == "fan_only":
             from .thermostat_fan_only import FanOnlyMode
@@ -44,47 +58,48 @@ class Thermostat:
             if heat_setpoint_f is None or cool_setpoint_f is None:
                 raise ValueError("Both heat and cool setpoints are required for auto mode.")
             from .thermostat_auto import AutoMode
-            self.controller = AutoMode(
-                heat_setpoint_f, cool_setpoint_f, switching_differential_f
-            )
+            self.controller = AutoMode(heat_setpoint_f, cool_setpoint_f, switching_differential_f)
         elif self.mode == "smart":
             if smart_setpoint_f is None:
                 raise ValueError("smart_setpoint_f is required for smart mode.")
             from .thermostat_smart import PredictiveThermostat
-            self.controller = PredictiveThermostat(
-                target_setpoint=smart_setpoint_f,
-                sensor_weights=self.sensor_weights,
-            )
+            self.controller = PredictiveThermostat(target_setpoint=smart_setpoint_f, sensor_weights=self.sensor_weights)
         else:
             raise ValueError(f"Unsupported thermostat mode: {mode!r}")
+
+        self.requested_state = 0
+        self.actual_state = 0
 
     def _blend_sensors(self, zone_readings: dict[str, float]) -> float:
         missing = set(self.sensor_weights) - set(zone_readings)
         if missing:
-            raise KeyError(
-                "Missing thermostat sensor readings: "
-                + ", ".join(sorted(missing))
-            )
+            raise KeyError("Missing thermostat sensor readings: " + ", ".join(sorted(missing)))
         total_weight = sum(self.sensor_weights.values())
-        return sum(
-            zone_readings[name] * weight
-            for name, weight in self.sensor_weights.items()
-        ) / total_weight
+        return sum(zone_readings[name] * weight for name, weight in self.sensor_weights.items()) / total_weight
 
-    def process_control_loop(
-        self, current_minute: int, zone_readings: dict[str, float], forecast_12h
-    ) -> tuple[int, float, float]:
-        """Return (relay state, passive rate °F/min, blended temperature °F)."""
-
+    def process_control_loop(self, current_minute: int, zone_readings: dict[str, float], forecast_12h):
+        """Return (actual relay, trend °F/min, blended °F, requested relay)."""
         blended_temperature = self._blend_sensors(zone_readings)
-
-        if self.mode == "smart":
-            return self.controller.process_control_loop(
-                current_minute, zone_readings, forecast_12h
-            )
+        passive_rate = 0.0
 
         if self.mode == "off":
-            return 0, 0.0, blended_temperature
+            requested = 0
+        elif self.mode == "fan_only":
+            requested = 2
+        elif self.mode == "smart":
+            requested, passive_rate, _ = self.controller.process_control_loop(
+                current_minute, zone_readings, forecast_12h
+            )
+        else:
+            requested = self.controller.process_control_loop(blended_temperature)
 
-        relay_state = self.controller.process_control_loop(blended_temperature)
-        return relay_state, 0.0, blended_temperature
+        self.requested_state = requested
+        self.actual_state = self.equipment.apply(requested, current_minute, self.mode)
+
+        # Auto's composed heat/cool controllers keep internal hysteresis state.
+        # Reconcile that state to the equipment output after every decision so
+        # a delayed or rejected request cannot leave a stale active latch.
+        if self.mode == "auto":
+            self.controller.sync_with_equipment(self.actual_state)
+
+        return self.actual_state, passive_rate, blended_temperature, requested

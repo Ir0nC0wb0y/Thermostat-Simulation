@@ -26,6 +26,17 @@ class PlottingConfig:
 
 
 @dataclass
+class EquipmentConfig:
+    min_active_time: float
+    min_inactive_time: float
+    min_fan_time_per_hour: float
+    min_fan_time: float
+    min_heat_cool_changeover_time: float
+    max_cycles_per_hour: int
+    fan_off_delay: float
+
+
+@dataclass
 class ThermostatConfig:
     mode: str
     heat_setpoint_c: float | None
@@ -33,6 +44,7 @@ class ThermostatConfig:
     smart_setpoint_c: float | None
     switching_differential_c: float
     sensors: tuple[str, ...]
+    equipment: EquipmentConfig
 
 
 @dataclass
@@ -370,6 +382,61 @@ def _load_thermostat(config_data: dict) -> ThermostatConfig:
         )
     switching_differential_c = switching_differential_f * 5.0 / 9.0
 
+    # Optional equipment/runtime constraints. Zero disables each feature.
+    equipment_data = section.get("equipment", {})
+    if not isinstance(equipment_data, dict):
+        raise ConfigError("thermostat.equipment must be a TOML table.")
+
+    min_active_time = _nonnegative(
+        equipment_data.get("min_active_time", 0),
+        "thermostat.equipment.min_active_time",
+    )
+    min_inactive_time = _nonnegative(
+        equipment_data.get("min_inactive_time", 0),
+        "thermostat.equipment.min_inactive_time",
+    )
+    min_fan_time_per_hour = _nonnegative(
+        equipment_data.get("min_fan_time_per_hour", 0),
+        "thermostat.equipment.min_fan_time_per_hour",
+    )
+    if min_fan_time_per_hour > 60:
+        raise ConfigError(
+            "thermostat.equipment.min_fan_time_per_hour cannot exceed 60."
+        )
+    min_fan_time = _nonnegative(
+        equipment_data.get("min_fan_time", 0),
+        "thermostat.equipment.min_fan_time",
+    )
+    if min_fan_time > 60:
+        raise ConfigError("thermostat.equipment.min_fan_time cannot exceed 60.")
+    if min_fan_time_per_hour > 0 and min_fan_time <= 0:
+        raise ConfigError(
+            "thermostat.equipment.min_fan_time must be greater than zero "
+            "when min_fan_time_per_hour is enabled."
+        )
+    min_heat_cool_changeover_time = _nonnegative(
+        equipment_data.get("min_heat_cool_changeover_time", 0),
+        "thermostat.equipment.min_heat_cool_changeover_time",
+    )
+    max_cycles_value = equipment_data.get("max_cycles_per_hour", 0)
+    if isinstance(max_cycles_value, bool) or not isinstance(max_cycles_value, int) or max_cycles_value < 0:
+        raise ConfigError(
+            "thermostat.equipment.max_cycles_per_hour must be a nonnegative integer."
+        )
+    fan_off_delay = _nonnegative(
+        equipment_data.get("fan_off_delay", 0),
+        "thermostat.equipment.fan_off_delay",
+    )
+    equipment = EquipmentConfig(
+        min_active_time=min_active_time,
+        min_inactive_time=min_inactive_time,
+        min_fan_time_per_hour=min_fan_time_per_hour,
+        min_fan_time=min_fan_time,
+        min_heat_cool_changeover_time=min_heat_cool_changeover_time,
+        max_cycles_per_hour=max_cycles_value,
+        fan_off_delay=fan_off_delay,
+    )
+
     # Additional room sensors ingested by the thermostat.
     sensors = _required(
         section, "sensors", "thermostat"
@@ -397,6 +464,7 @@ def _load_thermostat(config_data: dict) -> ThermostatConfig:
         smart_setpoint_c=setpoints["smart_setpoint_f"],
         switching_differential_c=switching_differential_c,
         sensors=sensors,
+        equipment=equipment,
     )
 
 

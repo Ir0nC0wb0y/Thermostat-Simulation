@@ -86,6 +86,7 @@ def execute_simulation_suite(
             _celsius_to_fahrenheit(thermostat_config.smart_setpoint_c)
             if thermostat_config.smart_setpoint_c is not None else None
         ),
+        equipment_config=thermostat_config.equipment,
     )
 
     monitored_zones = {
@@ -94,6 +95,7 @@ def execute_simulation_suite(
     monitored_average = []
     monitored_outdoor_temp = []
     monitored_relay_actions = []
+    monitored_requested_actions = []
     monitored_passive_rates = []
     measured_sensor_history = []
 
@@ -107,7 +109,7 @@ def execute_simulation_suite(
             for name in thermostat.sensor_weights
         }
 
-        relay_cmd, passive_rate, calculated_avg = thermostat.process_control_loop(
+        relay_cmd, passive_rate, calculated_avg, requested_cmd = thermostat.process_control_loop(
             minute,
             zone_readings,
             current_forecast,
@@ -121,6 +123,7 @@ def execute_simulation_suite(
         measured_sensor_history.append(calculated_avg)
         monitored_outdoor_temp.append(current_env["outdoor_temp"])
         monitored_relay_actions.append(relay_cmd)
+        monitored_requested_actions.append(requested_cmd)
 
         # Smart mode supplies its own observer trend. Conventional modes use
         # a measured 45-minute sensor-blend trend for visualization only.
@@ -193,7 +196,7 @@ def execute_simulation_suite(
     else:
         mode_detail = "No temperature setpoint"
 
-    plot_title = f"{title_text}\nThermostat: {mode.upper()} · {mode_detail}"
+    plot_title = f"{title_text}, Mode: {mode.upper()}\n{mode_detail}"
     ax1.set_ylabel("Temperature (°F)")
     ax1.set_title(plot_title, fontweight="bold", fontsize=13)
     ax1.legend(loc="upper right", fontsize="small")
@@ -217,10 +220,21 @@ def execute_simulation_suite(
 
     ax3.plot(
         time_hours,
+        monitored_requested_actions,
+        color="#7f8c8d",
+        linewidth=1.0,
+        linestyle=":",
+        alpha=0.8,
+        drawstyle="steps-mid",
+        label="Thermostat Request",
+    )
+    ax3.plot(
+        time_hours,
         monitored_relay_actions,
         color="#8e44ad",
-        linewidth=1.5,
+        linewidth=1.7,
         drawstyle="steps-mid",
+        label="Actual Equipment State",
     )
     ax3.set_yticks([-1, 0, 1, 2])
     if mode == "off":
@@ -231,6 +245,7 @@ def execute_simulation_suite(
     ax3.axvline(x=0.0, color="#d35400", linestyle="-", linewidth=2)
     ax3.axvspan(-12, 0, color="#e74c3c", alpha=0.1)
     ax3.set_ylabel("Relay State")
+    ax3.legend(loc="upper right", fontsize="small")
     ax3.set_xlabel("Relative Timeline Hours (0h = Target Day Start)")
     ax3.set_xlim(-12, 36)
     ax3.grid(True, alpha=0.3)
