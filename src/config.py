@@ -1,4 +1,5 @@
 from dataclasses import dataclass
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from pathlib import Path
 from typing import Any
 import math
@@ -95,6 +96,20 @@ class InternalGainsConfig:
 
 
 @dataclass
+class SolarConfig:
+    enabled: bool
+    latitude_deg: float
+    longitude_deg: float
+    timezone: str
+    peak_irradiance_w_m2: float
+    absorptivity: float
+    inward_gain_fraction: float
+    thermal_time_constant_minutes: float
+    wall_r_value_si: float
+    roof_r_value_si: float
+
+
+@dataclass
 class HouseConfig:
     furnace_capacity_w: float
     ac_capacity_w: float
@@ -105,6 +120,7 @@ class HouseConfig:
     thermostat_location: ThermostatLocationConfig
     rooms: dict[str, RoomConfig]
     internal_gains: InternalGainsConfig
+    solar: SolarConfig
 
     @property
     def volume_m3(self) -> float:
@@ -886,6 +902,35 @@ def _load_house(
     remainder_area = conditioned_area - room_area
     internal_gains = _load_internal_gains(house, set(rooms))
 
+    location = house.get("location", {})
+    if not isinstance(location, dict):
+        raise ConfigError("house.location must be a TOML table.")
+    latitude = _number(location.get("latitude_deg", 30), "house.location.latitude_deg")
+    longitude = _number(location.get("longitude_deg", -85), "house.location.longitude_deg")
+    if not -90 <= latitude <= 90 or not -180 <= longitude <= 180:
+        raise ConfigError("Solar latitude/longitude are outside valid ranges.")
+    timezone = _string(location.get("timezone", "America/Chicago"), "house.location.timezone")
+    try:
+        ZoneInfo(timezone)
+    except ZoneInfoNotFoundError:
+        raise ConfigError(f"Unknown IANA time zone '{timezone}'.") from None
+
+    solar_data = house.get("solar", {})
+    if not isinstance(solar_data, dict):
+        raise ConfigError("house.solar must be a TOML table.")
+    enabled = _boolean(solar_data.get("enabled", True), "house.solar.enabled")
+    peak = _positive(solar_data.get("peak_irradiance_w_m2", 850.0), "house.solar.peak_irradiance_w_m2")
+    absorptivity = _number(solar_data.get("absorptivity", 0.60), "house.solar.absorptivity")
+    inward_fraction = _number(solar_data.get("inward_gain_fraction", 0.18), "house.solar.inward_gain_fraction")
+    if not 0 <= absorptivity <= 1 or not 0 <= inward_fraction <= 1:
+        raise ConfigError("Solar absorptivity and inward_gain_fraction must be between 0 and 1.")
+    solar = SolarConfig(
+        enabled, latitude, longitude, timezone, peak, absorptivity, inward_fraction,
+        _positive(solar_data.get("thermal_time_constant_minutes", 120.0), "house.solar.thermal_time_constant_minutes"),
+        _positive(solar_data.get("wall_r_value_si", 2.3), "house.solar.wall_r_value_si"),
+        _positive(solar_data.get("roof_r_value_si", 4.4), "house.solar.roof_r_value_si"),
+    )
+
     return HouseConfig(
         furnace_capacity_w=furnace_capacity,
         # Existing simulation convention: cooling is negative.
@@ -897,6 +942,7 @@ def _load_house(
         thermostat_location=thermostat_location,
         rooms=rooms,
         internal_gains=internal_gains,
+        solar=solar,
     )
 
 

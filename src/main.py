@@ -49,9 +49,9 @@ def _configured_target_f(thermostat_config) -> float:
 def _build_sensor_weights(simulation_config) -> dict[str, float]:
     """Use the thermostat's built-in sensor plus configured room sensors."""
 
-    weights = {
-        simulation_config.house.thermostat_location.room: 1.0
-    }
+    # The built-in thermostat sensor is assumed to be near the central return,
+    # so it reads the aggregate return-air temperature rather than one room.
+    weights = {"__return_air__": 1.0}
     for room_name in simulation_config.thermostat.sensors:
         if room_name in weights:
             raise ValueError(
@@ -107,6 +107,8 @@ def execute_simulation_suite(
     measured_sensor_history = []
     monitored_equipment_reasons = []
     monitored_internal_gains = []
+    monitored_attic_temperature = []
+    monitored_attic_to_ceiling = []
 
     for minute in range(env_instance.total_minutes):
         current_env = env_instance.get_conditions(minute)
@@ -116,7 +118,10 @@ def execute_simulation_suite(
         zone_readings = {
             name: house.zone_temps[name]
             for name in thermostat.sensor_weights
+            if name != "__return_air__"
         }
+        if "__return_air__" in thermostat.sensor_weights:
+            zone_readings["__return_air__"] = house.return_air_temperature_f
 
         relay_cmd, passive_rate, calculated_avg, requested_cmd = thermostat.process_control_loop(
             minute,
@@ -126,6 +131,8 @@ def execute_simulation_suite(
         current_env["minute"] = minute
         updated_zones = house.update_physics(current_env, relay_cmd)
         monitored_internal_gains.append(house.last_internal_gains_w)
+        monitored_attic_temperature.append(house.attic_temp_f)
+        monitored_attic_to_ceiling.append(house.last_attic_to_ceiling_w)
 
         for name, temperature in updated_zones.items():
             monitored_zones[name].append(temperature)
@@ -133,7 +140,7 @@ def execute_simulation_suite(
         monitored_average.append(calculated_avg)
         measured_sensor_history.append(calculated_avg)
         monitored_outdoor_temp.append(current_env["outdoor_temp"])
-        monitored_solar_load.append(current_env["solar_load"])
+        monitored_solar_load.append(house.last_solar_gains_w)
         monitored_relay_actions.append(relay_cmd)
         monitored_requested_actions.append(requested_cmd)
         monitored_equipment_reasons.append(thermostat.equipment.last_reason)
@@ -181,6 +188,8 @@ def execute_simulation_suite(
             monitored_relay_actions,
             monitored_equipment_reasons,
             monitored_internal_gains,
+            attic_temperatures=monitored_attic_temperature,
+            attic_to_ceiling_w=monitored_attic_to_ceiling,
         )
         print(f"Scenario log saved: {log_path}")
         artifact_paths.append(log_path)

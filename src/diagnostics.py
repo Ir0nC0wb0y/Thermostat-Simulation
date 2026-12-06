@@ -32,6 +32,8 @@ def write_scenario_log(
     actual_states: list[int],
     equipment_reasons: list[str],
     internal_gains_w: list[float] | None = None,
+    attic_temperatures: list[float] | None = None,
+    attic_to_ceiling_w: list[float] | None = None,
 ) -> Path:
     """Write one complete minute-resolution CSV for a scenario (temperatures in °F)."""
     output_directory.mkdir(parents=True, exist_ok=True)
@@ -41,8 +43,10 @@ def write_scenario_log(
         "simulation_minute",
         "time_from_T0_hours",
         "outdoor_temperature_f",
-        "solar_load_input",
+        "solar_gains_applied_w",
         "internal_sensible_gains_w",
+        "attic_temperature_f",
+        "attic_to_ceiling_heat_transfer_w",
         "thermostat_temperature_f",
         "thermostat_temperature_trend_f_per_hour",
         *[f"room_{name}_temperature_f" for name in room_names],
@@ -60,8 +64,10 @@ def write_scenario_log(
                 "simulation_minute": index,
                 "time_from_T0_hours": f"{time_hours[index]:.4f}",
                 "outdoor_temperature_f": f"{outdoor_temperatures[index]:.3f}",
-                "solar_load_input": f"{solar_loads[index]:.3f}",
+                "solar_gains_applied_w": f"{solar_loads[index]:.3f}",
                 "internal_sensible_gains_w": f"{(internal_gains_w[index] if internal_gains_w is not None else 0.0):.3f}",
+                "attic_temperature_f": f"{(attic_temperatures[index] if attic_temperatures is not None else 0.0):.3f}",
+                "attic_to_ceiling_heat_transfer_w": f"{(attic_to_ceiling_w[index] if attic_to_ceiling_w is not None else 0.0):.3f}",
                 "thermostat_temperature_f": f"{thermostat_temperatures[index]:.3f}",
                 "thermostat_temperature_trend_f_per_hour": f"{temperature_trends[index]:.3f}",
                 "requested_relay_state": requested_states[index],
