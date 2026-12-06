@@ -19,6 +19,56 @@ default_sensor_height_ft = 4.0
 furnace_capacity_w = 14060.0
 ac_capacity_w = 10550.0
 
+[house.internal_gains]
+# Generic sensible heat gains for an occupied residential home.
+# These are heat delivered to the conditioned space, not appliance nameplate power.
+enabled = true
+background_load_w = 350.0
+
+[[house.internal_gains.schedules]]
+name = "occupants_morning"
+start_hour = 6.0
+end_hour = 8.0
+sensible_gain_w = 150.0
+
+[[house.internal_gains.schedules]]
+name = "occupants_evening"
+start_hour = 17.0
+end_hour = 23.0
+sensible_gain_w = 150.0
+
+[[house.internal_gains.schedules]]
+name = "lighting_morning"
+start_hour = 6.0
+end_hour = 8.0
+sensible_gain_w = 150.0
+
+[[house.internal_gains.schedules]]
+name = "lighting_evening"
+start_hour = 17.0
+end_hour = 23.0
+sensible_gain_w = 250.0
+
+[[house.internal_gains.schedules]]
+name = "electronics_evening"
+start_hour = 17.0
+end_hour = 23.0
+sensible_gain_w = 250.0
+
+[[house.internal_gains.schedules]]
+name = "cooking_breakfast"
+start_hour = 7.0
+end_hour = 8.0
+sensible_gain_w = 400.0
+
+[[house.internal_gains.schedules]]
+name = "cooking_dinner"
+start_hour = 17.0
+end_hour = 19.0
+sensible_gain_w = 1200.0
+room = "kitchen"
+
+
 
 [house.thermostat_location]
 # [R] Which room the thermostat is in, for its default sensor

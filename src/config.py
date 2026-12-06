@@ -79,6 +79,22 @@ class ThermostatLocationConfig:
 
 
 @dataclass
+class InternalGainSchedule:
+    name: str
+    start_hour: float
+    end_hour: float
+    sensible_gain_w: float
+    room: str | None
+
+
+@dataclass
+class InternalGainsConfig:
+    enabled: bool
+    background_load_w: float
+    schedules: tuple[InternalGainSchedule, ...]
+
+
+@dataclass
 class HouseConfig:
     furnace_capacity_w: float
     ac_capacity_w: float
@@ -88,6 +104,7 @@ class HouseConfig:
     default_sensor_height_m: float
     thermostat_location: ThermostatLocationConfig
     rooms: dict[str, RoomConfig]
+    internal_gains: InternalGainsConfig
 
     @property
     def volume_m3(self) -> float:
@@ -523,6 +540,39 @@ def _load_thermostat(config_data: dict) -> ThermostatConfig:
 # House and room configuration
 # ===========================================================================
 
+def _load_internal_gains(house: dict, room_names: set[str]) -> InternalGainsConfig:
+    section = house.get("internal_gains", {})
+    if not isinstance(section, dict):
+        raise ConfigError("house.internal_gains must be a TOML table.")
+    enabled = _boolean(section.get("enabled", True), "house.internal_gains.enabled")
+    background = _nonnegative(section.get("background_load_w", 350.0), "house.internal_gains.background_load_w")
+    schedule_data = section.get("schedules", [])
+    if not isinstance(schedule_data, list):
+        raise ConfigError("house.internal_gains.schedules must be an array of tables.")
+    schedules = []
+    names = set()
+    for index, item in enumerate(schedule_data):
+        label = f"house.internal_gains.schedules[{index}]"
+        if not isinstance(item, dict):
+            raise ConfigError(f"{label} must be a table.")
+        name = _string(item.get("name", f"schedule_{index + 1}"), f"{label}.name")
+        if name in names:
+            raise ConfigError(f"Duplicate internal gain schedule name '{name}'.")
+        names.add(name)
+        start = _number(_required(item, "start_hour", label), f"{label}.start_hour")
+        end = _number(_required(item, "end_hour", label), f"{label}.end_hour")
+        if not (0.0 <= start < 24.0 and 0.0 <= end <= 24.0) or start == end:
+            raise ConfigError(f"{label} must define a non-empty daily interval within 0-24 hours.")
+        gain = _nonnegative(_required(item, "sensible_gain_w", label), f"{label}.sensible_gain_w")
+        room = item.get("room")
+        if room is not None:
+            room = _string(room, f"{label}.room")
+            if room not in room_names:
+                raise ConfigError(f"{label} references unknown room '{room}'.")
+        schedules.append(InternalGainSchedule(name, start, end, gain, room))
+    return InternalGainsConfig(enabled, background, tuple(schedules))
+
+
 def _load_house(
     house_data: dict,
     sensor_rooms: tuple[str, ...],
@@ -834,6 +884,7 @@ def _load_house(
         conditioned_area = room_area
 
     remainder_area = conditioned_area - room_area
+    internal_gains = _load_internal_gains(house, set(rooms))
 
     return HouseConfig(
         furnace_capacity_w=furnace_capacity,
@@ -845,6 +896,7 @@ def _load_house(
         default_sensor_height_m=default_sensor_height,
         thermostat_location=thermostat_location,
         rooms=rooms,
+        internal_gains=internal_gains,
     )
 
 

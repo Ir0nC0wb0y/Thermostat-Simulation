@@ -106,6 +106,8 @@ class House:
         self.envelope_ua_by_zone = self._distribute_envelope_ua()
         self.air_exchange_ua_by_zone = self._distribute_air_exchange_ua()
         self.hvac_distribution = self._build_hvac_distribution()
+        self.internal_gain_distribution = self._build_internal_gain_distribution()
+        self.last_internal_gains_w = 0.0
         self.slab_room_conductance_by_zone = self._build_slab_coupling()
 
         self.total_envelope_ua_w_per_k = sum(
@@ -278,6 +280,37 @@ class House:
             if self.zone_floors[name] == slab_floor
         }
 
+    def _build_internal_gain_distribution(self) -> dict[str, float]:
+        """Distribute unassigned internal gains by effective zone floor area."""
+        total_area = sum(self.zone_areas_m2.values())
+        return {name: area / total_area for name, area in self.zone_areas_m2.items()}
+
+    def _active_internal_gains(self, minute: int) -> tuple[float, dict[str, float]]:
+        config = self.config.internal_gains
+        by_zone = {name: 0.0 for name in self.zone_temps}
+        if not config.enabled:
+            return 0.0, by_zone
+
+        for name, share in self.internal_gain_distribution.items():
+            by_zone[name] += config.background_load_w * share
+
+        hour = (minute % 1440) / 60.0
+        for schedule in config.schedules:
+            active = (
+                schedule.start_hour <= hour < schedule.end_hour
+                if schedule.start_hour < schedule.end_hour
+                else hour >= schedule.start_hour or hour < schedule.end_hour
+            )
+            if not active:
+                continue
+            if schedule.room is None:
+                for name, share in self.internal_gain_distribution.items():
+                    by_zone[name] += schedule.sensible_gain_w * share
+            else:
+                by_zone[schedule.room] += schedule.sensible_gain_w
+
+        return sum(by_zone.values()), by_zone
+
     def update_physics(
         self,
         env_conditions: dict,
@@ -287,8 +320,8 @@ class House:
         """Advance the house thermal state by one time step.
 
         ``env_conditions['outdoor_temp']`` is in degrees Fahrenheit.
-        Solar input is intentionally ignored in this first physical-model
-        milestone; solar gains and internal gains are deferred.
+        Internal sensible gains use env_conditions["minute"] as the
+        simulation clock; omitted minute defaults to zero for direct tests.
         """
 
         if relay_state not in (-1, 0, 1, 2):
@@ -352,6 +385,13 @@ class House:
 
         for name, share in self.hvac_distribution.items():
             room_flux_w[name] += hvac_watts * share
+
+        # Generic internal sensible heat gains. Unassigned loads are
+        # distributed by effective floor area; room-assigned loads stay local.
+        minute = int(env_conditions.get("minute", 0))
+        self.last_internal_gains_w, internal_by_zone = self._active_internal_gains(minute)
+        for name, gain_w in internal_by_zone.items():
+            room_flux_w[name] += gain_w
 
         # Explicit Euler integration. All fluxes are calculated from the
         # beginning-of-step temperatures to avoid order-dependent updates.

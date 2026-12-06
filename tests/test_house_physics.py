@@ -136,7 +136,13 @@ def run_baseline_tests(config):
     assert average_temperature(cooling) < initial_average
 
     # Fan-only mode must not apply heating or cooling capacity.
-    fan_only = House(house_config, start_temp=72.0)
+    # Fan-only applies no HVAC heating/cooling capacity. Disable internal
+    # gains here so this legacy neutral-condition smoke test remains isolated.
+    fan_config = replace(
+        house_config,
+        internal_gains=replace(house_config.internal_gains, enabled=False),
+    )
+    fan_only = House(fan_config, start_temp=72.0)
     fan_only.update_physics({"outdoor_temp": 72.0}, relay_state=2)
     assert math.isclose(average_temperature(fan_only), 72.0, abs_tol=1e-10)
 

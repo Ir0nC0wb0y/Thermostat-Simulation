@@ -106,6 +106,7 @@ def execute_simulation_suite(
     monitored_passive_rates = []
     measured_sensor_history = []
     monitored_equipment_reasons = []
+    monitored_internal_gains = []
 
     for minute in range(env_instance.total_minutes):
         current_env = env_instance.get_conditions(minute)
@@ -122,7 +123,9 @@ def execute_simulation_suite(
             zone_readings,
             current_forecast,
         )
+        current_env["minute"] = minute
         updated_zones = house.update_physics(current_env, relay_cmd)
+        monitored_internal_gains.append(house.last_internal_gains_w)
 
         for name, temperature in updated_zones.items():
             monitored_zones[name].append(temperature)
@@ -177,6 +180,7 @@ def execute_simulation_suite(
             monitored_requested_actions,
             monitored_relay_actions,
             monitored_equipment_reasons,
+            monitored_internal_gains,
         )
         print(f"Scenario log saved: {log_path}")
         artifact_paths.append(log_path)
