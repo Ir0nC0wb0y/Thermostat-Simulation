@@ -15,6 +15,16 @@ output_directory = "output/plots"
 # [R] Image resolution when saving plots.
 dpi = 300
 
+[logging]
+# Save one detailed minute-resolution CSV file per scenario.
+save_logs = true
+output_directory = "output/logs"
+
+[archiving]
+# Bundle this run's plots, logs, and configuration into a timestamped ZIP.
+# Disable on devices where archive creation is unnecessary or resource-intensive.
+create_run_archive = true
+
 [thermostat]
 # Setpoints, timing, sensor weights, predictive controls, etc.
 

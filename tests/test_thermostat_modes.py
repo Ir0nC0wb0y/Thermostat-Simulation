@@ -84,7 +84,7 @@ class WrapperTests(unittest.TestCase):
             temp_root = Path(temp_dir)
             shutil.copy2(PROJECT_ROOT / "house.toml", temp_root / "house.toml")
             config_text = (PROJECT_ROOT / "config.toml").read_text()
-            config_text = config_text.replace('mode = "smart"', 'mode = "off"')
+            config_text = config_text.replace('mode = "auto"', 'mode = "off"')
             config_text = config_text.replace(
                 "set_point_hysterisis_f = 0.5",
                 "set_point_hysterisis_f = 2.0",

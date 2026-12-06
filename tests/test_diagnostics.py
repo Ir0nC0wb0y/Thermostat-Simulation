@@ -1,0 +1,135 @@
+import csv
+import tempfile
+import unittest
+import zipfile
+from pathlib import Path
+
+from src.config import load_config
+from src.diagnostics import (
+    calculate_performance_metrics,
+    format_performance_summary,
+    write_scenario_log,
+    create_run_archive,
+)
+
+
+class DiagnosticsTests(unittest.TestCase):
+    def test_metrics_use_actual_relay_states_in_target_day_window(self):
+        states = [0] * 2880
+        temps = [70.0] * 2880
+        # Deliberately active outside the target day: must not be counted.
+        states[100:110] = [1] * 10
+        # Two calls inside T0..T+24h, plus passive fan time.
+        states[720:725] = [1] * 5
+        states[730:740] = [2] * 10
+        states[740:750] = [-1] * 10
+        temps[720] = 68.0
+        temps[2159] = 73.0
+
+        metrics = calculate_performance_metrics(states, temps)
+        self.assertEqual(metrics["active_minutes"], 15)
+        self.assertEqual(metrics["fan_minutes"], 10)
+        self.assertEqual(metrics["conditioning_calls"], 2)
+        self.assertAlmostEqual(metrics["cycles_per_hour"], 2 / 24)
+        self.assertEqual(metrics["average_call_minutes"], 7.5)
+        self.assertEqual(metrics["minimum_call_minutes"], 5)
+        self.assertEqual(metrics["temperature_range_f"], 5.0)
+
+    def test_log_contains_room_weather_control_and_equipment_data(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = write_scenario_log(
+                Path(directory), "scenario.csv", [ -12.0, -11.9833 ],
+                [70.0, 71.0], [100.0, 200.0], [1.0, 2.0],
+                {"living_room": [70.1, 70.2]}, [70.0, 70.1],
+                [0, 1], [0, 1], ["request_idle", "request_accepted"],
+            )
+            with path.open(newline="", encoding="utf-8") as file:
+                rows = list(csv.DictReader(file))
+            self.assertEqual(len(rows), 2)
+            self.assertEqual(rows[1]["room_living_room_temperature_f"], "70.200")
+            self.assertEqual(rows[1]["actual_relay_label"], "HEAT")
+            self.assertEqual(rows[1]["equipment_reason"], "request_accepted")
+
+    def test_logging_can_be_disabled_in_configuration(self):
+        project_root = Path(__file__).resolve().parents[1]
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "house.toml").write_text((project_root / "house.toml").read_text())
+            config_text = (project_root / "config.toml").read_text()
+            config_text = config_text.replace("save_logs = true", "save_logs = false")
+            (root / "config.toml").write_text(config_text)
+            config = load_config(project_root=root)
+            self.assertFalse(config.logging.save_logs)
+            self.assertEqual(config.logging.output_directory, (root / "output/logs").resolve())
+
+
+    def test_run_archiving_can_be_disabled_in_configuration(self):
+        project_root = Path(__file__).resolve().parents[1]
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "house.toml").write_text((project_root / "house.toml").read_text())
+            config_text = (project_root / "config.toml").read_text()
+            config_text = config_text.replace(
+                "create_run_archive = true", "create_run_archive = false"
+            )
+            (root / "config.toml").write_text(config_text)
+            config = load_config(project_root=root)
+            self.assertFalse(config.archiving.create_run_archive)
+
+    def test_run_archiving_defaults_to_enabled_when_section_is_omitted(self):
+        project_root = Path(__file__).resolve().parents[1]
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "house.toml").write_text((project_root / "house.toml").read_text())
+            config_text = (project_root / "config.toml").read_text()
+            start = config_text.index("[archiving]")
+            end = config_text.index("[thermostat]", start)
+            config_text = config_text[:start] + config_text[end:]
+            (root / "config.toml").write_text(config_text)
+            config = load_config(project_root=root)
+            self.assertTrue(config.archiving.create_run_archive)
+
+    def test_summary_has_requested_scenarios(self):
+        text = format_performance_summary([
+            ("Florida Shoulder", {"active_minutes": 60, "fan_minutes": 0,
+             "cycles_per_hour": 1.0, "average_call_minutes": 10,
+             "minimum_call_minutes": 5, "temperature_range_f": 2.0,
+             "conditioning_calls": 24}),
+        ])
+        self.assertIn("T0 to T+24h", text)
+        self.assertIn("Florida Shoulder", text)
+        self.assertIn("Active Conditioning Time", text)
+
+    def test_run_archive_contains_outputs_configuration_and_summary(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "config.toml").write_text("[plotting]\nsave_plots = true\n")
+            (root / "house.toml").write_text("[house]\nconditioned_area_ft2 = 1750\n")
+            output = root / "output"
+            logs = output / "logs"
+            plots = output / "plots"
+            logs.mkdir(parents=True)
+            plots.mkdir(parents=True)
+            log_path = logs / "scenario.csv"
+            plot_path = plots / "scenario.png"
+            log_path.write_text("time,temperature\n0,70\n")
+            plot_path.write_bytes(b"fake-png")
+
+            archive_path = create_run_archive(
+                [log_path, plot_path], root, "THERMOSTAT PERFORMANCE SUMMARY"
+            )
+
+            self.assertTrue(archive_path.parent == output)
+            self.assertRegex(archive_path.name, r"thermostat-simulation_\d{6}-\d{6}\.zip")
+            with zipfile.ZipFile(archive_path) as archive:
+                names = set(archive.namelist())
+            self.assertIn("output/logs/scenario.csv", names)
+            self.assertIn("output/plots/scenario.png", names)
+            self.assertIn("config/config.toml", names)
+            self.assertIn("config/house.toml", names)
+            self.assertIn("performance_summary.txt", names)
+            self.assertIn("run_manifest.json", names)
+
+
+if __name__ == "__main__":
+    unittest.main()

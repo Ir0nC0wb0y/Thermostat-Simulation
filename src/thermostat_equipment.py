@@ -60,6 +60,7 @@ class ThermostatEquipment:
         self.fan_history: deque[bool] = deque(maxlen=60)
         self.cycle_starts: deque[float] = deque()
         self.last_minute: float | None = None
+        self.last_reason = "initializing"
 
         self._fan_block_remaining = 0.0
         self._next_fan_block_at = 0.0
@@ -129,6 +130,7 @@ class ThermostatEquipment:
         mode = mode.lower()
 
         if mode in ("off", "fan_only"):
+            self.last_reason = "off_mode" if mode == "off" else "fan_only_mode"
             if self.actual_state in (-1, 1):
                 self.last_active_ended_at = now
                 self.last_active_mode = self.actual_state
@@ -141,6 +143,7 @@ class ThermostatEquipment:
             return actual
 
         self._start_due_fan_block(now)
+        self.last_reason = "request_idle" if requested_state == 0 else "request_accepted"
         current_active = self.actual_state in (-1, 1)
         actual = 0
 
@@ -150,6 +153,7 @@ class ThermostatEquipment:
             )
             if requested_state == self.actual_state or elapsed_active < self.min_active_time:
                 actual = self.actual_state
+                self.last_reason = ("continuing_conditioning" if requested_state == self.actual_state else "minimum_active_time")
             else:
                 # End conditioning before any restart, including an opposite
                 # mode. Both the ordinary off timer and changeover timer begin
@@ -158,6 +162,7 @@ class ThermostatEquipment:
                 self.last_active_mode = self.actual_state
                 self.inactive_since = now
                 self.active_started_at = None
+                self.last_reason = "conditioning_stopped" if requested_state == 0 else "changeover_or_restart_pending"
 
         else:
             if requested_state in (-1, 1) and self._can_start(requested_state, now):
@@ -165,6 +170,18 @@ class ThermostatEquipment:
                 self.active_started_at = now
                 self.cycle_starts.append(now)
                 self._fan_block_remaining = 0.0
+                self.last_reason = "request_accepted"
+            elif requested_state in (-1, 1):
+                if self.last_active_ended_at is not None:
+                    inactive_elapsed = now - self.last_active_ended_at
+                    if inactive_elapsed < self.min_heat_cool_changeover_time and self.last_active_mode != requested_state:
+                        self.last_reason = "heat_cool_changeover_lockout"
+                    elif inactive_elapsed < self.min_inactive_time:
+                        self.last_reason = "minimum_inactive_time"
+                    elif self.max_cycles_per_hour > 0 and len(self.cycle_starts) >= self.max_cycles_per_hour:
+                        self.last_reason = "max_cycles_per_hour"
+                else:
+                    self.last_reason = "request_blocked"
 
         if actual == 0:
             overrun_due = (
@@ -173,8 +190,12 @@ class ThermostatEquipment:
             )
             if overrun_due:
                 actual = 2
+                if requested_state == 0:
+                    self.last_reason = "fan_off_delay"
             elif self._fan_block_remaining > 0:
                 actual = 2
+                if requested_state == 0:
+                    self.last_reason = "fan_circulation_block"
                 self._fan_block_remaining = max(0.0, self._fan_block_remaining - 1.0)
 
         self.actual_state = actual

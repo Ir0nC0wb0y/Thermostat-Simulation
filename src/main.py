@@ -9,6 +9,12 @@ from .config import load_config
 from .thermostat import Thermostat
 from .house import House
 from . import environments
+from .diagnostics import (
+    calculate_performance_metrics,
+    format_performance_summary,
+    write_scenario_log,
+    create_run_archive,
+)
 
 
 def _celsius_to_fahrenheit(value: float) -> float:
@@ -94,10 +100,12 @@ def execute_simulation_suite(
     }
     monitored_average = []
     monitored_outdoor_temp = []
+    monitored_solar_load = []
     monitored_relay_actions = []
     monitored_requested_actions = []
     monitored_passive_rates = []
     measured_sensor_history = []
+    monitored_equipment_reasons = []
 
     for minute in range(env_instance.total_minutes):
         current_env = env_instance.get_conditions(minute)
@@ -122,8 +130,10 @@ def execute_simulation_suite(
         monitored_average.append(calculated_avg)
         measured_sensor_history.append(calculated_avg)
         monitored_outdoor_temp.append(current_env["outdoor_temp"])
+        monitored_solar_load.append(current_env["solar_load"])
         monitored_relay_actions.append(relay_cmd)
         monitored_requested_actions.append(requested_cmd)
+        monitored_equipment_reasons.append(thermostat.equipment.last_reason)
 
         # Smart mode supplies its own observer trend. Conventional modes use
         # a measured 45-minute sensor-blend trend for visualization only.
@@ -139,8 +149,37 @@ def execute_simulation_suite(
                 trend_f_per_hour = 0.0
             monitored_passive_rates.append(trend_f_per_hour)
 
-    # Time-shifted plotting harness (-12h to +36h).
+    # Time-shifted simulation timeline (-12h to +36h); each sample represents
+    # the minute beginning at that timestamp.
     time_hours = (np.arange(0, env_instance.total_minutes) - 720) / 60
+
+    artifact_paths = []
+
+    log_config = simulation_config.logging
+    if log_config.save_logs:
+        scenario_slug = "_".join(
+            title_text.lower().replace(":", "").replace(",", "").split()
+        )
+        differential_f = thermostat_config.switching_differential_c * 9.0 / 5.0
+        log_filename = (
+            f"{scenario_slug}_{thermostat_config.mode}_"
+            f"{differential_f:g}F.csv"
+        )
+        log_path = write_scenario_log(
+            log_config.output_directory,
+            log_filename,
+            time_hours.tolist(),
+            monitored_outdoor_temp,
+            monitored_solar_load,
+            monitored_passive_rates,
+            monitored_zones,
+            monitored_average,
+            monitored_requested_actions,
+            monitored_relay_actions,
+            monitored_equipment_reasons,
+        )
+        print(f"Scenario log saved: {log_path}")
+        artifact_paths.append(log_path)
     fig, (ax1, ax2, ax3) = plt.subplots(
         3,
         1,
@@ -258,8 +297,12 @@ def execute_simulation_suite(
         output_path = plot_config.output_directory / filename
         fig.savefig(output_path, dpi=plot_config.dpi)
         print(f"Plot saved: {output_path}")
+        artifact_paths.append(output_path)
 
-    return fig
+    metrics = calculate_performance_metrics(
+        monitored_relay_actions, monitored_average
+    )
+    return fig, metrics, artifact_paths
 
 
 if __name__ == "__main__":
@@ -292,18 +335,35 @@ if __name__ == "__main__":
         ),
     ]
 
+    performance_results = []
+    run_artifacts = []
+
     for environment, filename, title, start_temp in scenarios:
-        execute_simulation_suite(
+        _, metrics, scenario_artifacts = execute_simulation_suite(
             environment,
             filename,
             title,
             start_temp,
             simulation_config,
         )
+        performance_results.append((title.split(": ", 1)[-1], metrics))
+        run_artifacts.extend(scenario_artifacts)
 
     if simulation_config.plotting.show_plots:
         plt.show()
     else:
         plt.close("all")
 
+    summary_text = format_performance_summary(performance_results)
+    print("\n" + summary_text)
+
+    if simulation_config.archiving.create_run_archive:
+        archive_path = create_run_archive(
+            run_artifacts,
+            simulation_config.project_root,
+            summary_text,
+        )
+        print(f"\nRun archive saved: {archive_path}")
+    else:
+        print("\nRun archive creation disabled by configuration.")
     print("\nSimulation suite complete.")

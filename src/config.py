@@ -26,6 +26,17 @@ class PlottingConfig:
 
 
 @dataclass
+class LoggingConfig:
+    save_logs: bool
+    output_directory: Path
+
+
+@dataclass
+class ArchivingConfig:
+    create_run_archive: bool
+
+
+@dataclass
 class EquipmentConfig:
     min_active_time: float
     min_inactive_time: float
@@ -96,6 +107,8 @@ class HouseConfig:
 @dataclass
 class SimulationConfig:
     plotting: PlottingConfig
+    logging: LoggingConfig
+    archiving: ArchivingConfig
     thermostat: ThermostatConfig
     house: HouseConfig
     environment: dict[str, Any]
@@ -294,6 +307,44 @@ def _load_plotting(
             output_directory, project_root
         ),
         dpi=dpi,
+    )
+
+
+
+# ===========================================================================
+# Logging configuration
+# ===========================================================================
+
+def _load_logging(config_data: dict, project_root: Path) -> LoggingConfig:
+    section = config_data.get("logging", {})
+    if not isinstance(section, dict):
+        raise ConfigError("logging must be a TOML table.")
+
+    save_logs = _boolean(section.get("save_logs", True), "logging.save_logs")
+    output_directory = _string(
+        section.get("output_directory", "output/logs"),
+        "logging.output_directory",
+    )
+    return LoggingConfig(
+        save_logs=save_logs,
+        output_directory=_resolve_path(output_directory, project_root),
+    )
+
+
+# ===========================================================================
+# Run archive configuration
+# ===========================================================================
+
+def _load_archiving(config_data: dict) -> ArchivingConfig:
+    section = config_data.get("archiving", {})
+    if not isinstance(section, dict):
+        raise ConfigError("archiving must be a TOML table.")
+
+    return ArchivingConfig(
+        create_run_archive=_boolean(
+            section.get("create_run_archive", True),
+            "archiving.create_run_archive",
+        ),
     )
 
 
@@ -865,6 +916,8 @@ def load_config(
         config_data,
         root,
     )
+    logging = _load_logging(config_data, root)
+    archiving = _load_archiving(config_data)
 
     thermostat = _load_thermostat(
         config_data,
@@ -891,6 +944,8 @@ def load_config(
 
     return SimulationConfig(
         plotting=plotting,
+        logging=logging,
+        archiving=archiving,
         thermostat=thermostat,
         house=house,
         environment=environment,
