@@ -1,4 +1,3 @@
-
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -61,9 +60,24 @@ class HouseConfig:
     ac_capacity_w: float
     conditioned_area_m2: float
     remainder_area_m2: float
+    default_ceiling_height_m: float
     default_sensor_height_m: float
     thermostat_location: ThermostatLocationConfig
     rooms: dict[str, RoomConfig]
+
+    @property
+    def volume_m3(self) -> float:
+        """Total conditioned volume, including the unmodeled area."""
+
+        room_volume = sum(
+            room.volume_m3 for room in self.rooms.values()
+        )
+
+        remainder_volume = (
+            self.remainder_area_m2 * self.default_ceiling_height_m
+        )
+
+        return room_volume + remainder_volume
 
 
 @dataclass
@@ -399,8 +413,19 @@ def _load_house(
     )
 
     # -----------------------------------------------------------------------
-    # Default sensor height
+    # Default ceiling and sensor heights
     # -----------------------------------------------------------------------
+
+    default_ceiling_height = feet_to_meters(
+        _positive(
+            _required(
+                house,
+                "default_ceiling_height_ft",
+                "house",
+            ),
+            "default_ceiling_height_ft",
+        )
+    )
 
     default_sensor_height = feet_to_meters(
         _positive(
@@ -469,14 +494,17 @@ def _load_house(
             )
         )
 
-        # Ceiling height
+        # Ceiling height.
+        # Use the house default when the room doesn't specify one.
+        # Explicit heights may be above or below the default.
+        ceiling_height_ft = room_data.get(
+            "ceiling_height_ft",
+            house["default_ceiling_height_ft"],
+        )
+
         ceiling_height = feet_to_meters(
             _positive(
-                _required(
-                    room_data,
-                    "ceiling_height_ft",
-                    room_name,
-                ),
+                ceiling_height_ft,
                 f"{room_name}.ceiling_height_ft",
             )
         )
@@ -656,6 +684,7 @@ def _load_house(
         ac_capacity_w=-ac_capacity,
         conditioned_area_m2=conditioned_area,
         remainder_area_m2=remainder_area,
+        default_ceiling_height_m=default_ceiling_height,
         default_sensor_height_m=default_sensor_height,
         thermostat_location=thermostat_location,
         rooms=rooms,
