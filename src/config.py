@@ -585,6 +585,27 @@ def _load_house(
         )
 
     # -----------------------------------------------------------------------
+    # Validate foundation / lowest configured floor
+    # -----------------------------------------------------------------------
+
+    configured_floors = {room.floor for room in rooms.values()}
+    floor_order = {
+        "basement": 0,
+        "ground": 1,
+        "second": 2,
+        "third": 3,
+    }
+    lowest_floor = min(
+        configured_floors,
+        key=lambda floor: floor_order[floor],
+    )
+
+    if lowest_floor not in {"basement", "ground"}:
+        raise ConfigError(
+            "The lowest configured floor must be 'ground' or 'basement'."
+        )
+
+    # -----------------------------------------------------------------------
     # Validate thermostat sensor references
     # -----------------------------------------------------------------------
 

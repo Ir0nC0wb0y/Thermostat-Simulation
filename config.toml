@@ -24,9 +24,10 @@ dpi = 300
 #   - heat     (heating only)
 #   - auto     (dual set point)
 #   - smart    (single set point)
-mode = "smart"
+mode = "auto"
 
 # REQUIRED depending on mode:
+# off: no response to temperature
 # heat: heat_setpoint_f
 # cool: cool_setpoint_f
 # auto: heat_setpoint_f and cool_setpoint_f
@@ -35,6 +36,10 @@ mode = "smart"
 heat_setpoint_f = 69.0
 cool_setpoint_f = 74.0
 smart_setpoint_f = 72.0
+
+# Set Point Hysterisis - how far the temperature has to swing beyond the set point before
+# active conditioning begins
+set_point_hysterisis_f = 0.5
 
 # REQUIRED: List of additional room sensors to ingest, thermostat has its own default sensor.
 # Use [] if no additional sensors are desired.
