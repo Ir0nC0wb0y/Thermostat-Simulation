@@ -35,7 +35,7 @@ create_run_archive = true
 #   - heat     (heating only)
 #   - auto     (dual set point)
 #   - smart    (existing predictive single-setpoint control)
-mode = "auto"
+mode = "off"
 
 # REQUIRED depending on mode:
 # heat: heat_setpoint_f
@@ -76,3 +76,18 @@ fan_off_delay = 0
 #    solar conditions,
 #    humidity,
 #    wind, etc.
+
+[environment.scenarios.florida_shoulder]
+# Representative spring shoulder-season date and clear-sky factor.
+date = "2026-04-15"
+solar_weather_factor = 1.0
+
+[environment.scenarios.summer_burn]
+# Representative midsummer date and clear-sky factor.
+date = "2026-07-15"
+solar_weather_factor = 1.0
+
+[environment.scenarios.winter_dip]
+# Representative winter date; 0.05 retains a small diffuse component.
+date = "2026-01-15"
+solar_weather_factor = 0.05

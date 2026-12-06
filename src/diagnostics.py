@@ -34,6 +34,9 @@ def write_scenario_log(
     internal_gains_w: list[float] | None = None,
     attic_temperatures: list[float] | None = None,
     attic_to_ceiling_w: list[float] | None = None,
+    wall_solar_by_zone: dict[str, list[float]] | None = None,
+    room_net_flux_by_zone: dict[str, list[float]] | None = None,
+    attic_solar_w: list[float] | None = None,
 ) -> Path:
     """Write one complete minute-resolution CSV for a scenario (temperatures in °F)."""
     output_directory.mkdir(parents=True, exist_ok=True)
@@ -47,6 +50,9 @@ def write_scenario_log(
         "internal_sensible_gains_w",
         "attic_temperature_f",
         "attic_to_ceiling_heat_transfer_w",
+        "attic_solar_gain_w",
+        *([f"wall_solar_gain_{name}_w" for name in (wall_solar_by_zone or {})]),
+        *([f"room_net_heat_rate_{name}_w" for name in (room_net_flux_by_zone or {})]),
         "thermostat_temperature_f",
         "thermostat_temperature_trend_f_per_hour",
         *[f"room_{name}_temperature_f" for name in room_names],
@@ -68,6 +74,7 @@ def write_scenario_log(
                 "internal_sensible_gains_w": f"{(internal_gains_w[index] if internal_gains_w is not None else 0.0):.3f}",
                 "attic_temperature_f": f"{(attic_temperatures[index] if attic_temperatures is not None else 0.0):.3f}",
                 "attic_to_ceiling_heat_transfer_w": f"{(attic_to_ceiling_w[index] if attic_to_ceiling_w is not None else 0.0):.3f}",
+                "attic_solar_gain_w": f"{(attic_solar_w[index] if attic_solar_w is not None else 0.0):.3f}",
                 "thermostat_temperature_f": f"{thermostat_temperatures[index]:.3f}",
                 "thermostat_temperature_trend_f_per_hour": f"{temperature_trends[index]:.3f}",
                 "requested_relay_state": requested_states[index],
@@ -78,6 +85,10 @@ def write_scenario_log(
             }
             for name in room_names:
                 row[f"room_{name}_temperature_f"] = f"{room_temperatures[name][index]:.3f}"
+                if wall_solar_by_zone is not None:
+                    row[f"wall_solar_gain_{name}_w"] = f"{wall_solar_by_zone[name][index]:.3f}"
+                if room_net_flux_by_zone is not None:
+                    row[f"room_net_heat_rate_{name}_w"] = f"{room_net_flux_by_zone[name][index]:.3f}"
             writer.writerow(row)
     return path
 

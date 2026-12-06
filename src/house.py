@@ -125,6 +125,8 @@ class House:
         self.last_solar_gains_w = 0.0
         self.last_attic_solar_gain_w = 0.0
         self.last_attic_to_ceiling_w = 0.0
+        self.last_wall_solar_by_zone = {name: 0.0 for name in self.zone_temps}
+        self.last_room_flux_by_zone = {name: 0.0 for name in self.zone_temps}
         self._solar_gain_state_by_zone = {name: 0.0 for name in self.zone_temps}
         self._attic_solar_gain_state_w = 0.0
         self.slab_room_conductance_by_zone = self._build_slab_coupling()
@@ -256,6 +258,7 @@ class House:
             self._solar_gain_state_by_zone = zero.copy()
             self._attic_solar_gain_state_w = 0.0
             self.last_solar_gains_w = self.last_attic_solar_gain_w = 0.0
+            self.last_wall_solar_by_zone = zero.copy()
             return zero
 
         minute = int(env_conditions.get("minute", 0))
@@ -290,6 +293,7 @@ class House:
             self._solar_gain_state_by_zone[name] += alpha * (target - self._solar_gain_state_by_zone[name])
         self._attic_solar_gain_state_w += alpha * (raw_attic - self._attic_solar_gain_state_w)
         self.last_attic_solar_gain_w = self._attic_solar_gain_state_w
+        self.last_wall_solar_by_zone = self._solar_gain_state_by_zone.copy()
         self.last_solar_gains_w = sum(self._solar_gain_state_by_zone.values()) + self.last_attic_solar_gain_w
         return self._solar_gain_state_by_zone.copy()
 
@@ -510,5 +514,6 @@ class House:
                 attic_temp_c + attic_flux_w * dt_seconds / self.attic_capacity_j_per_k
             )
 
+        self.last_room_flux_by_zone = room_flux_w.copy()
         self.zone_temps = new_zone_temps
         return self.zone_temps

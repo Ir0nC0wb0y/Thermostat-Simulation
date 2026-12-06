@@ -109,6 +109,8 @@ def execute_simulation_suite(
     monitored_internal_gains = []
     monitored_attic_temp = []
     monitored_attic_to_ceiling = []
+    monitored_wall_solar_by_zone = {name: [] for name in house.zone_temps}
+    monitored_room_flux_by_zone = {name: [] for name in house.zone_temps}
 
     for minute in range(env_instance.total_minutes):
         current_env = env_instance.get_conditions(minute)
@@ -130,6 +132,9 @@ def execute_simulation_suite(
         monitored_internal_gains.append(house.last_internal_gains_w)
         monitored_attic_temp.append(house.attic_temp_f)
         monitored_attic_to_ceiling.append(house.last_attic_to_ceiling_w)
+        for name in house.zone_temps:
+            monitored_wall_solar_by_zone[name].append(house.last_wall_solar_by_zone.get(name, 0.0))
+            monitored_room_flux_by_zone[name].append(house.last_room_flux_by_zone.get(name, 0.0))
 
         for name, temperature in updated_zones.items():
             monitored_zones[name].append(temperature)
@@ -187,6 +192,9 @@ def execute_simulation_suite(
             monitored_internal_gains,
             monitored_attic_temp,
             monitored_attic_to_ceiling,
+            monitored_wall_solar_by_zone,
+            monitored_room_flux_by_zone,
+            [house.last_attic_solar_gain_w] * len(time_hours),
         )
         print(f"Scenario log saved: {log_path}")
         artifact_paths.append(log_path)
@@ -324,21 +332,30 @@ if __name__ == "__main__":
         f"conditioned area: {simulation_config.house.conditioned_area_m2:.1f} m²"
     )
 
+    scenario_cfg = simulation_config.environment.get("scenarios", {})
+    def scenario_options(key, default_date, default_factor):
+        options = scenario_cfg.get(key, {}) if isinstance(scenario_cfg, dict) else {}
+        return (options.get("date", default_date), float(options.get("solar_weather_factor", default_factor)))
+
+    shoulder_date, shoulder_solar = scenario_options("florida_shoulder", "2026-04-15", 1.0)
+    summer_date, summer_solar = scenario_options("summer_burn", "2026-07-15", 1.0)
+    winter_date, winter_solar = scenario_options("winter_dip", "2026-01-15", 0.05)
+
     scenarios = [
         (
-            environments.FloridaShoulderEnvironment(),
+            environments.FloridaShoulderEnvironment(shoulder_date, shoulder_solar),
             "sim_1_multisensor_shoulder.png",
             "Scenario 1: Florida Shoulder",
             72.0,
         ),
         (
-            environments.SummerBurnEnvironment(),
+            environments.SummerBurnEnvironment(summer_date, summer_solar),
             "sim_2_multisensor_summer.png",
             "Scenario 2: Summer Burn",
             74.0,
         ),
         (
-            environments.WinterDipEnvironment(),
+            environments.WinterDipEnvironment(winter_date, winter_solar),
             "sim_3_multisensor_winter.png",
             "Scenario 3: Winter Dip",
             70.0,
