@@ -16,8 +16,8 @@ default_ceiling_height_ft = 8
 default_sensor_height_ft = 4.0
 
 # [R] Capacity of conditioning equipment
-furnace_capacity_w = 20000.0
-ac_capacity_w = 12500.0
+furnace_capacity_w = 14060.0
+ac_capacity_w = 10550.0
 
 
 [house.thermostat_location]

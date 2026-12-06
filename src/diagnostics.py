@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import csv
+import json
+import zipfile
+from datetime import datetime
 from pathlib import Path
 
 
@@ -139,3 +142,54 @@ def format_performance_summary(scenarios: list[tuple[str, dict]]) -> str:
             )
         )
     return "\n".join(lines)
+
+
+def create_run_archive(
+    artifact_paths: list[Path],
+    project_root: Path,
+    performance_summary: str,
+) -> Path:
+    """Bundle this run's plots, logs, configuration, and summary in output/."""
+    output_directory = project_root / "output"
+    output_directory.mkdir(parents=True, exist_ok=True)
+    run_time = datetime.now().astimezone()
+    timestamp = run_time.strftime("%y%m%d-%H%M%S")
+    archive_path = output_directory / f"thermostat-simulation_{timestamp}.zip"
+    collision_index = 1
+    while archive_path.exists():
+        archive_path = output_directory / (
+            f"thermostat-simulation_{timestamp}-{collision_index:02d}.zip"
+        )
+        collision_index += 1
+
+    manifest = {
+        "created_at": run_time.isoformat(timespec="seconds"),
+        "archive": archive_path.name,
+        "artifacts": [],
+        "configuration_files": ["config/config.toml", "config/house.toml"],
+    }
+
+    with zipfile.ZipFile(archive_path, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+        for path in artifact_paths:
+            path = Path(path)
+            if not path.is_file():
+                continue
+            try:
+                arcname = path.relative_to(project_root).as_posix()
+            except ValueError:
+                arcname = f"artifacts/{path.name}"
+            archive.write(path, arcname)
+            manifest["artifacts"].append(arcname)
+
+        for filename in ("config.toml", "house.toml"):
+            source = project_root / filename
+            if source.is_file():
+                archive.write(source, f"config/{filename}")
+
+        archive.writestr("performance_summary.txt", performance_summary + "\n")
+        archive.writestr(
+            "run_manifest.json",
+            json.dumps(manifest, indent=2) + "\n",
+        )
+
+    return archive_path
