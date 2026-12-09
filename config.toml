@@ -35,7 +35,7 @@ create_run_archive = true
 #   - heat     (heating only)
 #   - auto     (dual set point)
 #   - smart    (existing predictive single-setpoint control)
-mode = "off"
+mode = "auto"
 
 # REQUIRED depending on mode:
 # heat: heat_setpoint_f

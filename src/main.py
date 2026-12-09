@@ -69,9 +69,11 @@ def execute_simulation_suite(
     start_temp,
     simulation_config,
 ):
+    initial_outdoor_temp = float(env_instance.get_conditions(0)["outdoor_temp"])
     house = House(
         simulation_config.house,
         start_temp=start_temp,
+        start_attic_temp=initial_outdoor_temp,
     )
     thermostat_config = simulation_config.thermostat
     thermostat = Thermostat(
@@ -108,6 +110,8 @@ def execute_simulation_suite(
     monitored_equipment_reasons = []
     monitored_internal_gains = []
     monitored_attic_temp = []
+    monitored_attic_nodes = {name: [] for name in house.attic_temps_f}
+    monitored_slab_temp = []
     monitored_attic_to_ceiling = []
     monitored_wall_solar_by_zone = {name: [] for name in house.zone_temps}
     monitored_room_flux_by_zone = {name: [] for name in house.zone_temps}
@@ -131,6 +135,9 @@ def execute_simulation_suite(
         updated_zones = house.update_physics(current_env, relay_cmd)
         monitored_internal_gains.append(house.last_internal_gains_w)
         monitored_attic_temp.append(house.attic_temp_f)
+        monitored_slab_temp.append(house.slab_temp_f)
+        for attic_name, attic_temp in house.attic_temps_f.items():
+            monitored_attic_nodes[attic_name].append(attic_temp)
         monitored_attic_to_ceiling.append(house.last_attic_to_ceiling_w)
         for name in house.zone_temps:
             monitored_wall_solar_by_zone[name].append(house.last_wall_solar_by_zone.get(name, 0.0))
@@ -195,6 +202,8 @@ def execute_simulation_suite(
             monitored_wall_solar_by_zone,
             monitored_room_flux_by_zone,
             [house.last_attic_solar_gain_w] * len(time_hours),
+            attic_node_temperatures=monitored_attic_nodes,
+            slab_temperatures=monitored_slab_temp,
         )
         print(f"Scenario log saved: {log_path}")
         artifact_paths.append(log_path)
@@ -218,6 +227,11 @@ def execute_simulation_suite(
     for name, temperatures in monitored_zones.items():
         label = name.replace("_", " ").title()
         ax1.plot(time_hours, temperatures, label=label, alpha=0.65)
+
+    ax1.plot(time_hours, monitored_slab_temp, label="Slab", linewidth=1.5, linestyle="--", alpha=0.8)
+    for name, temperatures in monitored_attic_nodes.items():
+        label = name.replace("_", " ").title()
+        ax1.plot(time_hours, temperatures, label=label, linewidth=1.7, linestyle="-." )
 
     thermostat_cfg = simulation_config.thermostat
     mode = thermostat_cfg.mode
@@ -327,9 +341,22 @@ if __name__ == "__main__":
     simulation_config = load_config()
 
     print("Initializing configurable multi-zone simulation suite...")
+    house_model = House(simulation_config.house)
+    floor_areas = {
+        floor: sum(area for name, area in house_model.zone_areas_m2.items() if house_model.zone_floors[name] == floor)
+        for floor in sorted(set(house_model.zone_floors.values()), key=lambda value: {"basement": 0, "ground": 1, "second": 2, "third": 3}[value])
+    }
     print(
-        f"Foundation: {House(simulation_config.house).foundation_type}; "
+        f"Foundation: {house_model.foundation_type}; "
         f"conditioned area: {simulation_config.house.conditioned_area_m2:.1f} m²"
+    )
+    for floor, area in floor_areas.items():
+        print(f"  {floor.title()} floor: {area:.1f} m²")
+    print(
+        f"  Attic ({house_model.attic_geometry_mode}): {house_model.attic_volume_m3:.1f} m³; "
+        f"plan area: {house_model.attic_plan_area_m2:.1f} m²; "
+        f"roof area: {house_model.attic_roof_area_m2:.1f} m²; "
+        f"rise: {house_model.attic_rise_m:.2f} m"
     )
 
     scenario_cfg = simulation_config.environment.get("scenarios", {})

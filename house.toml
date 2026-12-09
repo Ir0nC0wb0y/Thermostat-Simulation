@@ -6,6 +6,13 @@
 # Total conditioned floor area.
 # [O] If omitted, calculated from the sum of defined rooms.
 conditioned_area_ft2 = 1750
+# Unassigned floor area is retained in separate aggregate zones.
+# Default: split in proportion to explicitly configured area on each floor.
+unassigned_area_distribution = "proportional"
+# Optional per-floor overrides. Any omitted floor receives its share of the
+# remaining unassigned area, proportional to its explicitly defined floor area.
+# Example: setting only second-floor area leaves the rest for other floors.
+# unassigned_second_area_ft2 = 100
 
 # Default ceiling height.
 # [R] Used for any room without ceiling_height_ft for volume caclulations
@@ -82,6 +89,7 @@ sensor_height_ft = 4
 #  ceiling_height_ft - [O] height of ceiling in room, fallback default_ceiling_height_ft
 #  exposure - [R] external wall direction (any combination of: north, south, east, west)
 #  sensor_height_ft - [O] temperature sensor height in room
+#  direct_roof - [O] set true when the room ceiling is directly under the roof
 
 [house.rooms.kitchen]
 floor = "ground"
@@ -91,7 +99,8 @@ exposure = ["south"]
 [house.rooms.living_room]
 floor = "ground"
 area_ft2 = 375
-ceiling_height_ft = 12
+ceiling_height_ft = 13
+direct_roof = true
 exposure = ["north", "west"]
 
 [house.rooms.bedroom_1]
@@ -124,3 +133,14 @@ inward_gain_fraction = 0.18
 thermal_time_constant_minutes = 120.0
 wall_r_value_si = 2.3
 roof_r_value_si = 4.4
+
+
+# Simplified roof and attic geometry / thermal assemblies.
+[house.roof]
+# Vertical rise across the inferred wedge-shaped attic. Defaults to
+# default_ceiling_height_ft if omitted.
+attic_rise_ft = 8.0
+# Separate thermal resistances (SI: m²·K/W).
+attic_roof_r_value_si = 4.4
+attic_ceiling_r_value_si = 5.3
+direct_roof_r_value_si = 3.5

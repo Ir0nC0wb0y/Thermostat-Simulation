@@ -64,7 +64,7 @@ def run_baseline_tests(config):
     )
     assert math.isclose(
         effective_ground_area,
-        configured_ground_area + house_config.remainder_area_m2,
+        configured_ground_area + house_config.remainder_area_by_floor_m2.get("ground", 0.0),
         rel_tol=1e-9,
     )
 
@@ -148,7 +148,7 @@ def run_baseline_tests(config):
 
 
 def run_basement_allocation_test(config):
-    """Verify basement floor area never receives the unassigned remainder."""
+    """Verify unassigned area remains a separate zone on the configured floor."""
 
     original = config.house
     basement_area = 30.0
@@ -168,6 +168,7 @@ def run_basement_allocation_test(config):
         rooms={"basement_test": basement_room},
         conditioned_area_m2=basement_area + remainder_area,
         remainder_area_m2=remainder_area,
+        remainder_area_by_floor_m2={"basement": remainder_area},
     )
 
     house = House(basement_only, start_temp=70.0)
@@ -178,15 +179,15 @@ def run_basement_allocation_test(config):
         basement_area,
         rel_tol=1e-9,
     )
-    assert SYNTHETIC_GROUND_ZONE in house.zone_areas_m2
+    assert "__unmodeled_basement__" in house.zone_areas_m2
     assert math.isclose(
-        house.zone_areas_m2[SYNTHETIC_GROUND_ZONE],
+        house.zone_areas_m2["__unmodeled_basement__"],
         remainder_area,
         rel_tol=1e-9,
     )
     assert math.isclose(
         house.slab_area_m2,
-        basement_area,
+        basement_area + remainder_area,
         rel_tol=1e-9,
     )
 

@@ -67,6 +67,7 @@ class RoomConfig:
     ceiling_height_m: float
     exposure: tuple[str, ...]
     sensor_height_m: float | None
+    direct_roof: bool = False
 
     @property
     def volume_m3(self) -> float:
@@ -110,17 +111,27 @@ class SolarConfig:
 
 
 @dataclass
+class RoofConfig:
+    attic_rise_m: float
+    attic_roof_r_value_si: float
+    attic_ceiling_r_value_si: float
+    direct_roof_r_value_si: float
+
+
+@dataclass
 class HouseConfig:
     furnace_capacity_w: float
     ac_capacity_w: float
     conditioned_area_m2: float
     remainder_area_m2: float
+    remainder_area_by_floor_m2: dict[str, float]
     default_ceiling_height_m: float
     default_sensor_height_m: float
     thermostat_location: ThermostatLocationConfig
     rooms: dict[str, RoomConfig]
     internal_gains: InternalGainsConfig
     solar: SolarConfig
+    roof: RoofConfig
 
     @property
     def volume_m3(self) -> float:
@@ -130,9 +141,7 @@ class HouseConfig:
             room.volume_m3 for room in self.rooms.values()
         )
 
-        remainder_volume = (
-            self.remainder_area_m2 * self.default_ceiling_height_m
-        )
+        remainder_volume = sum(self.remainder_area_by_floor_m2.values()) * self.default_ceiling_height_m
 
         return room_volume + remainder_volume
 
@@ -777,6 +786,10 @@ def _load_house(
                     "the room ceiling height."
                 )
 
+        direct_roof = _boolean(
+            room_data.get("direct_roof", False),
+            f"{room_name}.direct_roof",
+        )
         rooms[room_name] = RoomConfig(
             name=room_name,
             floor=floor,
@@ -784,6 +797,7 @@ def _load_house(
             ceiling_height_m=ceiling_height,
             exposure=exposure,
             sensor_height_m=sensor_height,
+            direct_roof=direct_roof,
         )
 
     # -----------------------------------------------------------------------
@@ -900,6 +914,35 @@ def _load_house(
         conditioned_area = room_area
 
     remainder_area = conditioned_area - room_area
+
+    # Unassigned area remains in aggregate floor zones, never absorbed into
+    # named rooms. Default allocation is proportional to explicitly defined
+    # area on each configured floor; explicit ground/second values override it.
+    configured_floor_areas = {
+        floor: sum(room.area_m2 for room in rooms.values() if room.floor == floor)
+        for floor in sorted({room.floor for room in rooms.values()}, key=lambda f: floor_order[f])
+    }
+    # A floor-specific override fixes that floor's unassigned area. Any
+    # remaining unassigned area is distributed proportionally across floors
+    # without an explicit override.
+    floor_keys = {"ground": "unassigned_ground_area_ft2", "second": "unassigned_second_area_ft2", "third": "unassigned_third_area_ft2", "basement": "unassigned_basement_area_ft2"}
+    remainder_by_floor = {}
+    explicitly_assigned = 0.0
+    for floor, key in floor_keys.items():
+        if key in house:
+            value = square_feet_to_square_meters(_nonnegative(house[key], f"house.{key}"))
+            remainder_by_floor[floor] = value
+            explicitly_assigned += value
+    if explicitly_assigned > remainder_area + 1e-7:
+        raise ConfigError("Explicit unassigned floor areas exceed the total unassigned conditioned area.")
+    remaining_area = max(0.0, remainder_area - explicitly_assigned)
+    unspecified_floors = [floor for floor in configured_floor_areas if floor not in remainder_by_floor]
+    eligible_defined_area = sum(configured_floor_areas[floor] for floor in unspecified_floors)
+    if remaining_area > 1e-9 and eligible_defined_area <= 0:
+        raise ConfigError("Unassigned area remains but no unspecified configured floor is available to receive it.")
+    for floor in unspecified_floors:
+        remainder_by_floor[floor] = (remaining_area * configured_floor_areas[floor] / eligible_defined_area) if eligible_defined_area > 0 else 0.0
+
     internal_gains = _load_internal_gains(house, set(rooms))
 
     # Solar position and coarse surface-gain assumptions. Defaults keep older
@@ -932,18 +975,30 @@ def _load_house(
         _positive(solar_data.get("roof_r_value_si", 4.4), "house.solar.roof_r_value_si"),
     )
 
+    roof_data = house.get("roof", {})
+    if not isinstance(roof_data, dict):
+        raise ConfigError("house.roof must be a TOML table.")
+    roof = RoofConfig(
+        attic_rise_m=feet_to_meters(_positive(roof_data.get("attic_rise_ft", house["default_ceiling_height_ft"]), "house.roof.attic_rise_ft")),
+        attic_roof_r_value_si=_positive(roof_data.get("attic_roof_r_value_si", solar.roof_r_value_si), "house.roof.attic_roof_r_value_si"),
+        attic_ceiling_r_value_si=_positive(roof_data.get("attic_ceiling_r_value_si", 5.3), "house.roof.attic_ceiling_r_value_si"),
+        direct_roof_r_value_si=_positive(roof_data.get("direct_roof_r_value_si", 3.5), "house.roof.direct_roof_r_value_si"),
+    )
+
     return HouseConfig(
         furnace_capacity_w=furnace_capacity,
         # Existing simulation convention: cooling is negative.
         ac_capacity_w=-ac_capacity,
         conditioned_area_m2=conditioned_area,
         remainder_area_m2=remainder_area,
+        remainder_area_by_floor_m2=remainder_by_floor,
         default_ceiling_height_m=default_ceiling_height,
         default_sensor_height_m=default_sensor_height,
         thermostat_location=thermostat_location,
         rooms=rooms,
         internal_gains=internal_gains,
         solar=solar,
+        roof=roof,
     )
 
 

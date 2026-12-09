@@ -37,6 +37,8 @@ def write_scenario_log(
     wall_solar_by_zone: dict[str, list[float]] | None = None,
     room_net_flux_by_zone: dict[str, list[float]] | None = None,
     attic_solar_w: list[float] | None = None,
+    attic_node_temperatures: dict[str, list[float]] | None = None,
+    slab_temperatures: list[float] | None = None,
 ) -> Path:
     """Write one complete minute-resolution CSV for a scenario (temperatures in °F)."""
     output_directory.mkdir(parents=True, exist_ok=True)
@@ -49,6 +51,8 @@ def write_scenario_log(
         "solar_load_input",
         "internal_sensible_gains_w",
         "attic_temperature_f",
+        *([f"{name}_temperature_f" for name in (attic_node_temperatures or {})]),
+        "slab_temperature_f",
         "attic_to_ceiling_heat_transfer_w",
         "attic_solar_gain_w",
         *([f"wall_solar_gain_{name}_w" for name in (wall_solar_by_zone or {})]),
@@ -73,6 +77,7 @@ def write_scenario_log(
                 "solar_load_input": f"{solar_loads[index]:.3f}",
                 "internal_sensible_gains_w": f"{(internal_gains_w[index] if internal_gains_w is not None else 0.0):.3f}",
                 "attic_temperature_f": f"{(attic_temperatures[index] if attic_temperatures is not None else 0.0):.3f}",
+                "slab_temperature_f": f"{(slab_temperatures[index] if slab_temperatures is not None else 0.0):.3f}",
                 "attic_to_ceiling_heat_transfer_w": f"{(attic_to_ceiling_w[index] if attic_to_ceiling_w is not None else 0.0):.3f}",
                 "attic_solar_gain_w": f"{(attic_solar_w[index] if attic_solar_w is not None else 0.0):.3f}",
                 "thermostat_temperature_f": f"{thermostat_temperatures[index]:.3f}",
@@ -83,6 +88,8 @@ def write_scenario_log(
                 "actual_relay_label": RELAY_LABELS[actual_states[index]],
                 "equipment_reason": equipment_reasons[index],
             }
+            for name, values in (attic_node_temperatures or {}).items():
+                row[f"{name}_temperature_f"] = f"{values[index]:.3f}"
             for name in room_names:
                 row[f"room_{name}_temperature_f"] = f"{room_temperatures[name][index]:.3f}"
                 if wall_solar_by_zone is not None:
