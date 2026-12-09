@@ -1,33 +1,110 @@
-# Thermostat-Simulation
-I want to simulate a single set point automatic cutover thermostat. This is a simulation to model it.
+# Thermostat Simulation
 
+A Python simulation of a residential house and a single-setpoint automatic-cutover thermostat. The project models room and attic temperatures, envelope heat transfer, internal gains, solar gains, and HVAC operation.
 
-## House geometry and passive physics diagnostics
+## Requirements
 
-Unassigned conditioned floor area is modeled as a separate aggregate zone on
-each configured floor. By default it is split proportionally to the explicitly
-defined room area on each floor. To override the split, set both
-`unassigned_ground_area_ft2` and `unassigned_second_area_ft2` in `[house]`;
-their sum must equal the unassigned portion of `conditioned_area_ft2`.
+- Windows with PowerShell (the commands below use PowerShell syntax)
+- Python 3.11 or newer
+- Git is optional if you download the project as a ZIP
 
-The simplified attic is inferred from the difference between ground- and
-second-floor areas using equivalent-square footprints. The remaining area
-outside the second-floor footprint is modeled as a triangular wedge with a
-configurable rise. It is split into `attic_front` and `attic_rear` thermal
-nodes. Rooms on the top configured floor are treated as directly roofed;
-ground-floor rooms with ceilings above the default ceiling height are also
-treated as direct-roof rooms. A room may explicitly set `direct_roof = true`.
+The runtime dependencies are listed in `requirements.txt` (`numpy` and `matplotlib`). The test suite uses `pytest`.
 
-Roof assembly resistances are independently configurable in `[house.roof]`
-using SI R-values (m²·K/W): `attic_roof_r_value_si`,
-`attic_ceiling_r_value_si`, and `direct_roof_r_value_si`.
+## Project setup (Windows / VS Code)
 
-Run the passive heat-flow diagnostic from the project root:
+1. Install Python from [python.org](https://www.python.org/downloads/) if it is not already installed. During installation, enable the option to add Python to PATH when available.
+2. Download or clone this repository, then open the project folder in VS Code. The project root is the folder containing `requirements.txt`, `config.toml`, and `house.toml`.
+3. Open a VS Code terminal (**Terminal → New Terminal**) and make sure it is running PowerShell in the project root.
+4. Create a virtual environment:
+
+   ```powershell
+   py -m venv .venv
+   ```
+
+5. Activate it:
+
+   ```powershell
+   .venv\Scripts\Activate.ps1
+   ```
+
+   If PowerShell blocks activation because script execution is disabled, allow scripts for this terminal session only, then activate again:
+
+   ```powershell
+   Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
+   .venv\Scripts\Activate.ps1
+   ```
+
+6. Install the dependencies:
+
+   ```powershell
+   python -m pip install --upgrade pip
+   python -m pip install -r requirements.txt
+   ```
+
+7. (Optional) Install the test dependency:
+
+   ```powershell
+   python -m pip install pytest
+   ```
+
+In VS Code, select the `.venv` interpreter if it is not selected automatically: press `Ctrl+Shift+P`, choose **Python: Select Interpreter**, and select the interpreter inside `.venv`.
+
+## Running the simulation
+
+Run commands from the project root with the virtual environment activated:
+
+```powershell
+py -m src.main
+```
+
+The simulation reads its settings from `config.toml` and house geometry from `house.toml`. Review these files before running to select the thermostat mode, setpoints, environment scenarios, house properties, and output options.
+
+By default, plots and detailed CSV logs are written beneath `output/`. If run archiving is enabled in `config.toml`, the run's plots, logs, and configuration files are also bundled into a timestamped ZIP archive.
+
+### Thermostat modes
+
+The available modes are configured in `[thermostat]` in `config.toml`:
+
+- `off` — no heating, cooling, or fan
+- `fan_only` — continuous fan without temperature control
+- `cool` — cooling control
+- `heat` — heating control
+- `auto` — automatic changeover between separate heating and cooling setpoints
+- `smart` — predictive single-setpoint control
+
+Setpoints required by each mode are documented in the comments in `config.toml`.
+
+## Passive heat-flow diagnostics
+
+Run these commands from the project root to examine passive heat transfer with warm or cold outdoor conditions:
 
 ```powershell
 python -m scripts.diagnose_passive_heat_flow --direction warm
 python -m scripts.diagnose_passive_heat_flow --direction cold
 ```
 
-The diagnostic CSV includes an explicit initial-state sample at minute 0 and
-one sample after every completed time step, including the final duration.
+The diagnostic accepts additional options; use `--help` to see them:
+
+```powershell
+python -m scripts.diagnose_passive_heat_flow --help
+```
+
+The diagnostic CSV includes an initial-state sample at minute 0 and one sample after every completed time step, including the final duration.
+
+## Running tests
+
+With the virtual environment activated and `pytest` installed, run the test suite from the project root:
+
+```powershell
+python -m pytest -q
+```
+
+## Deactivating the virtual environment
+
+When finished, deactivate the environment:
+
+```powershell
+deactivate
+```
+
+To resume work later, open a terminal in the project root and activate it again with `.venv\Scripts\Activate.ps1`.
