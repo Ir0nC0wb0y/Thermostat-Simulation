@@ -13,6 +13,9 @@ save_plots = true
 output_directory = "output/plots"
 
 # [R] Image resolution when saving plots.
+# Rolling window used for measured active heating/cooling temperature rates.
+# [O] Defaults to 60 minutes.
+active_rate_window_minutes = 60
 dpi = 300
 
 [logging]
@@ -54,7 +57,7 @@ set_point_hysterisis_f = 0.5
 
 # REQUIRED: List of additional room sensors to ingest, thermostat has its own default sensor.
 # Use [] if no additional sensors are desired.
-sensors = []
+sensors = ["kitchen", "bedroom_1", "bedroom_2", "bedroom_3"]
 
 [thermostat.equipment]
 # All timing values are minutes. Zero disables the corresponding restriction.

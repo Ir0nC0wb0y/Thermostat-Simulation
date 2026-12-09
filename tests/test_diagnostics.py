@@ -10,6 +10,7 @@ from src.diagnostics import (
     format_performance_summary,
     write_scenario_log,
     create_run_archive,
+    calculate_temperature_rate_signals,
 )
 
 
@@ -39,7 +40,7 @@ class DiagnosticsTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             path = write_scenario_log(
                 Path(directory), "scenario.csv", [ -12.0, -11.9833 ],
-                [70.0, 71.0], [100.0, 200.0], [1.0, 2.0],
+                [70.0, 71.0], [100.0, 200.0], [1.0, 2.0], [0.0, 0.0], [0.0, 0.0],
                 {"living_room": [70.1, 70.2]}, [70.0, 70.1],
                 [0, 1], [0, 1], ["request_idle", "request_accepted"],
             )
@@ -49,6 +50,22 @@ class DiagnosticsTests(unittest.TestCase):
             self.assertEqual(rows[1]["room_living_room_temperature_f"], "70.200")
             self.assertEqual(rows[1]["actual_relay_label"], "HEAT")
             self.assertEqual(rows[1]["equipment_reason"], "request_accepted")
+
+    def test_temperature_rate_signals_hold_when_their_state_is_inactive(self):
+        # +0.1°F/min while passive, +0.5°F/min while heating,
+        # and -0.4°F/min while cooling.
+        states = [0, 0, 1, 1, 0, -1, -1, 0]
+        temps = [70.0, 70.1, 70.6, 71.1, 71.2, 70.8, 70.4, 70.5]
+        passive, heating, cooling = calculate_temperature_rate_signals(
+            temps, states, active_window_minutes=60, passive_window_minutes=45
+        )
+        self.assertAlmostEqual(passive[1], 6.0)
+        self.assertAlmostEqual(passive[2], 6.0)  # held during heating
+        self.assertAlmostEqual(heating[2], 30.0)
+        self.assertAlmostEqual(heating[4], 0.0)  # inactive outside heating
+        self.assertAlmostEqual(cooling[5], -24.0)
+        self.assertAlmostEqual(cooling[7], 0.0)  # inactive outside cooling
+        self.assertAlmostEqual(passive[7], 6.0)
 
     def test_logging_can_be_disabled_in_configuration(self):
         project_root = Path(__file__).resolve().parents[1]

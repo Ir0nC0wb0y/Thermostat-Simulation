@@ -24,6 +24,7 @@ class PlottingConfig:
     save_plots: bool
     output_directory: Path
     dpi: int
+    active_rate_window_minutes: int = 60
 
 
 @dataclass
@@ -342,6 +343,11 @@ def _load_plotting(
             "'dpi' must be a positive integer."
         )
 
+    active_rate_window = section.get("active_rate_window_minutes", 60)
+    if (isinstance(active_rate_window, bool) or not isinstance(active_rate_window, int)
+            or active_rate_window < 1):
+        raise ConfigError("'active_rate_window_minutes' must be a positive integer.")
+
     return PlottingConfig(
         show_plots=show_plots,
         save_plots=save_plots,
@@ -349,6 +355,7 @@ def _load_plotting(
             output_directory, project_root
         ),
         dpi=dpi,
+        active_rate_window_minutes=active_rate_window,
     )
 
 

@@ -19,6 +19,56 @@ def _duration(minutes: int) -> str:
     return f"{hours:02d}:{remainder:02d}"
 
 
+def calculate_temperature_rate_signals(
+    temperatures: list[float],
+    actual_states: list[int],
+    active_window_minutes: int = 60,
+    passive_window_minutes: int = 45,
+) -> tuple[list[float], list[float], list[float]]:
+    """Return held passive, heating, and cooling rates in °F/hour.
+
+    Each rate uses only one-minute temperature increments observed while its
+    corresponding equipment state is active. The rolling window is measured
+    in simulation minutes. The passive trace holds during HVAC operation;
+    active traces return to zero while their equipment is off. These are
+    measured state-associated rates, not a causal
+    decomposition of HVAC heat from simultaneous envelope heat transfer.
+    """
+    from collections import deque
+
+    if len(temperatures) != len(actual_states):
+        raise ValueError("Temperature and relay-state series must have equal lengths.")
+    if active_window_minutes < 1 or passive_window_minutes < 1:
+        raise ValueError("Rate windows must be positive.")
+
+    windows = {"passive": deque(), "heat": deque(), "cool": deque()}
+    sums = {"passive": 0.0, "heat": 0.0, "cool": 0.0}
+    counts = {"passive": 0, "heat": 0, "cool": 0}
+    held = {"passive": 0.0, "heat": 0.0, "cool": 0.0}
+    output = {"passive": [], "heat": [], "cool": []}
+
+    for minute, (temperature, state) in enumerate(zip(temperatures, actual_states)):
+        if minute:
+            delta = temperature - temperatures[minute - 1]
+            signal = "heat" if state == 1 else "cool" if state == -1 else "passive"
+            window_size = passive_window_minutes if signal == "passive" else active_window_minutes
+            queue = windows[signal]
+            queue.append((minute, delta))
+            sums[signal] += delta
+            counts[signal] += 1
+            while queue and queue[0][0] <= minute - window_size:
+                _, old_delta = queue.popleft()
+                sums[signal] -= old_delta
+                counts[signal] -= 1
+            if counts[signal]:
+                held[signal] = sums[signal] / counts[signal] * 60.0
+        output["passive"].append(held["passive"])
+        output["heat"].append(held["heat"] if state == 1 else 0.0)
+        output["cool"].append(held["cool"] if state == -1 else 0.0)
+
+    return output["passive"], output["heat"], output["cool"]
+
+
 def write_scenario_log(
     output_directory: Path,
     filename: str,
@@ -26,6 +76,8 @@ def write_scenario_log(
     outdoor_temperatures: list[float],
     solar_loads: list[float],
     temperature_trends: list[float],
+    heating_temperature_rates: list[float],
+    cooling_temperature_rates: list[float],
     room_temperatures: dict[str, list[float]],
     thermostat_temperatures: list[float],
     requested_states: list[int],
@@ -58,7 +110,9 @@ def write_scenario_log(
         *([f"wall_solar_gain_{name}_w" for name in (wall_solar_by_zone or {})]),
         *([f"room_net_heat_rate_{name}_w" for name in (room_net_flux_by_zone or {})]),
         "thermostat_temperature_f",
-        "thermostat_temperature_trend_f_per_hour",
+        "passive_temperature_rate_f_per_hour",
+        "active_heating_temperature_rate_f_per_hour",
+        "active_cooling_temperature_rate_f_per_hour",
         *[f"room_{name}_temperature_f" for name in room_names],
         "requested_relay_state",
         "requested_relay_label",
@@ -81,7 +135,9 @@ def write_scenario_log(
                 "attic_to_ceiling_heat_transfer_w": f"{(attic_to_ceiling_w[index] if attic_to_ceiling_w is not None else 0.0):.3f}",
                 "attic_solar_gain_w": f"{(attic_solar_w[index] if attic_solar_w is not None else 0.0):.3f}",
                 "thermostat_temperature_f": f"{thermostat_temperatures[index]:.3f}",
-                "thermostat_temperature_trend_f_per_hour": f"{temperature_trends[index]:.3f}",
+                "passive_temperature_rate_f_per_hour": f"{temperature_trends[index]:.3f}",
+                "active_heating_temperature_rate_f_per_hour": f"{heating_temperature_rates[index]:.3f}",
+                "active_cooling_temperature_rate_f_per_hour": f"{cooling_temperature_rates[index]:.3f}",
                 "requested_relay_state": requested_states[index],
                 "requested_relay_label": RELAY_LABELS[requested_states[index]],
                 "actual_relay_state": actual_states[index],

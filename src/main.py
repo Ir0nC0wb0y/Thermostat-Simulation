@@ -14,6 +14,7 @@ from .diagnostics import (
     format_performance_summary,
     write_scenario_log,
     create_run_archive,
+    calculate_temperature_rate_signals,
 )
 
 
@@ -105,8 +106,6 @@ def execute_simulation_suite(
     monitored_solar_load = []
     monitored_relay_actions = []
     monitored_requested_actions = []
-    monitored_passive_rates = []
-    measured_sensor_history = []
     monitored_equipment_reasons = []
     monitored_internal_gains = []
     monitored_attic_temp = []
@@ -147,26 +146,21 @@ def execute_simulation_suite(
             monitored_zones[name].append(temperature)
 
         monitored_average.append(calculated_avg)
-        measured_sensor_history.append(calculated_avg)
         monitored_outdoor_temp.append(current_env["outdoor_temp"])
         monitored_solar_load.append(house.last_solar_gains_w)
         monitored_relay_actions.append(relay_cmd)
         monitored_requested_actions.append(requested_cmd)
         monitored_equipment_reasons.append(thermostat.equipment.last_reason)
 
-        # Smart mode supplies its own observer trend. Conventional modes use
-        # a measured 45-minute sensor-blend trend for visualization only.
-        if thermostat_config.mode == "smart":
-            monitored_passive_rates.append(passive_rate * 60.0)
-        else:
-            if len(measured_sensor_history) >= 45:
-                trend_f_per_hour = (
-                    (measured_sensor_history[-1] - measured_sensor_history[-45])
-                    / 44.0
-                ) * 60.0
-            else:
-                trend_f_per_hour = 0.0
-            monitored_passive_rates.append(trend_f_per_hour)
+
+    monitored_passive_rates, monitored_heating_rates, monitored_cooling_rates = (
+        calculate_temperature_rate_signals(
+            monitored_average,
+            monitored_relay_actions,
+            active_window_minutes=simulation_config.plotting.active_rate_window_minutes,
+            passive_window_minutes=45,
+        )
+    )
 
     # Time-shifted simulation timeline (-12h to +36h); each sample represents
     # the minute beginning at that timestamp.
@@ -191,6 +185,8 @@ def execute_simulation_suite(
             monitored_outdoor_temp,
             monitored_solar_load,
             monitored_passive_rates,
+            monitored_heating_rates,
+            monitored_cooling_rates,
             monitored_zones,
             monitored_average,
             monitored_requested_actions,
@@ -276,16 +272,23 @@ def execute_simulation_suite(
     ax1.axvspan(-12, 0, color="#e74c3c", alpha=0.1)
 
     ax2.plot(
-        time_hours,
-        monitored_passive_rates,
-        label=("Smart Controller Temperature Trend" if mode == "smart" else "Measured Sensor-Blend Trend (display only)"),
-        color="#1abc9c",
-        linewidth=1.8,
+        time_hours, monitored_passive_rates,
+        label="Passive Temperature Rate", color="#1abc9c", linewidth=1.8,
+    )
+    ax2.plot(
+        time_hours, monitored_heating_rates,
+        label=f"Active Heating Rate ({simulation_config.plotting.active_rate_window_minutes} min window)",
+        color="#e74c3c", linewidth=1.6,
+    )
+    ax2.plot(
+        time_hours, monitored_cooling_rates,
+        label=f"Active Cooling Rate ({simulation_config.plotting.active_rate_window_minutes} min window)",
+        color="#3498db", linewidth=1.6,
     )
     ax2.axhline(y=0.0, color="#7f8c8d", linestyle="-", linewidth=1)
     ax2.axvline(x=0.0, color="#d35400", linestyle="-", linewidth=2)
     ax2.axvspan(-12, 0, color="#e74c3c", alpha=0.1)
-    ax2.set_ylabel("Rate (°F / Hour)")
+    ax2.set_ylabel("Measured Rate (°F / Hour)")
     ax2.legend(loc="upper right", fontsize="small")
     ax2.grid(True, alpha=0.3)
 
