@@ -51,27 +51,40 @@ class DiagnosticsTests(unittest.TestCase):
             self.assertEqual(rows[1]["actual_relay_label"], "HEAT")
             self.assertEqual(rows[1]["equipment_reason"], "request_accepted")
 
-    def test_temperature_rate_signals_hold_when_their_state_is_inactive(self):
-        # +0.1°F/min while passive, +0.5°F/min while heating,
-        # and -0.4°F/min while cooling.
-        states = [0, 0, 1, 1, 0, -1, -1, 0]
-        temps = [70.0, 70.1, 70.6, 71.1, 71.2, 70.8, 70.4, 70.5]
+    def test_temperature_rate_buckets_retain_recent_observations_and_expire_old_ones(self):
+        # Each interval is attributed to the relay state active during it.
+        # Heating observations are +0.5°F/min; a long idle interval does not
+        # dilute them, but they expire once older than the configured age.
+        states = [1, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0]
+        temps = [70.0, 70.5, 71.0, 71.1, 71.2, 71.3, 71.8, 71.9, 72.0, 72.1, 72.2, 72.3]
         passive, heating, cooling = calculate_temperature_rate_signals(
-            temps, states, active_window_minutes=60, passive_window_minutes=45
+            temps, states, passive_max_age_minutes=3,
+            heating_max_age_minutes=4, cooling_max_age_minutes=4,
+        )
+        self.assertAlmostEqual(heating[1], 30.0)
+        self.assertAlmostEqual(heating[5], 30.0)  # recent samples, no idle zero dilution
+        self.assertTrue(heating[10] != heating[10])  # all heating samples expired -> NaN
+        self.assertTrue(cooling[5] != cooling[5])  # no cooling observations
+        self.assertTrue(passive[3] == passive[3])
+
+    def test_temperature_rate_uses_interval_state_and_passive_bucket_expires(self):
+        states = [0, 0, 1, 1, 0, 0, 0]
+        temps = [70.0, 70.1, 70.6, 71.1, 71.2, 71.3, 71.4]
+        passive, heating, cooling = calculate_temperature_rate_signals(
+            temps, states, passive_max_age_minutes=2,
+            heating_max_age_minutes=2, cooling_max_age_minutes=2,
         )
         self.assertAlmostEqual(passive[1], 6.0)
-        self.assertAlmostEqual(passive[2], 6.0)  # held during heating
-        self.assertAlmostEqual(heating[2], 30.0)
-        self.assertAlmostEqual(heating[4], 0.0)  # inactive outside heating
-        self.assertAlmostEqual(cooling[5], -24.0)
-        self.assertAlmostEqual(cooling[7], 0.0)  # inactive outside cooling
-        self.assertAlmostEqual(passive[7], 6.0)
+        self.assertAlmostEqual(heating[3], 30.0)
+        self.assertTrue(passive[5] == passive[5])
+        self.assertTrue(heating[6] != heating[6])
 
     def test_logging_can_be_disabled_in_configuration(self):
         project_root = Path(__file__).resolve().parents[1]
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             (root / "house.toml").write_text((project_root / "house.toml").read_text())
+            (root / "thermostat.toml").write_text((project_root / "thermostat.toml").read_text())
             config_text = (project_root / "config.toml").read_text()
             config_text = config_text.replace("save_logs = true", "save_logs = false")
             (root / "config.toml").write_text(config_text)
@@ -85,6 +98,7 @@ class DiagnosticsTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             (root / "house.toml").write_text((project_root / "house.toml").read_text())
+            (root / "thermostat.toml").write_text((project_root / "thermostat.toml").read_text())
             config_text = (project_root / "config.toml").read_text()
             config_text = config_text.replace(
                 "create_run_archive = true", "create_run_archive = false"
@@ -98,9 +112,10 @@ class DiagnosticsTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             (root / "house.toml").write_text((project_root / "house.toml").read_text())
+            (root / "thermostat.toml").write_text((project_root / "thermostat.toml").read_text())
             config_text = (project_root / "config.toml").read_text()
             start = config_text.index("[archiving]")
-            end = config_text.index("[thermostat]", start)
+            end = config_text.index("[environment]", start)
             config_text = config_text[:start] + config_text[end:]
             (root / "config.toml").write_text(config_text)
             config = load_config(project_root=root)

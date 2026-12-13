@@ -157,8 +157,9 @@ def execute_simulation_suite(
         calculate_temperature_rate_signals(
             monitored_average,
             monitored_relay_actions,
-            active_window_minutes=simulation_config.plotting.active_rate_window_minutes,
-            passive_window_minutes=45,
+            passive_max_age_minutes=simulation_config.smart.passive_rate_max_age_minutes,
+            heating_max_age_minutes=simulation_config.smart.heating_rate_max_age_minutes,
+            cooling_max_age_minutes=simulation_config.smart.cooling_rate_max_age_minutes,
         )
     )
 
@@ -273,16 +274,16 @@ def execute_simulation_suite(
 
     ax2.plot(
         time_hours, monitored_passive_rates,
-        label="Passive Temperature Rate", color="#1abc9c", linewidth=1.8,
+        label=f"Passive Temperature Rate (last {simulation_config.smart.passive_rate_max_age_minutes} min)", color="#1abc9c", linewidth=1.8,
     )
     ax2.plot(
         time_hours, monitored_heating_rates,
-        label=f"Active Heating Rate ({simulation_config.plotting.active_rate_window_minutes} min window)",
+        label=f"Active Heating Rate (last {simulation_config.smart.heating_rate_max_age_minutes} min)",
         color="#e74c3c", linewidth=1.6,
     )
     ax2.plot(
         time_hours, monitored_cooling_rates,
-        label=f"Active Cooling Rate ({simulation_config.plotting.active_rate_window_minutes} min window)",
+        label=f"Active Cooling Rate (last {simulation_config.smart.cooling_rate_max_age_minutes} min)",
         color="#3498db", linewidth=1.6,
     )
     ax2.axhline(y=0.0, color="#7f8c8d", linestyle="-", linewidth=1)

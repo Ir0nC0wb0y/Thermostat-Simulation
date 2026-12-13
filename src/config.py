@@ -24,7 +24,13 @@ class PlottingConfig:
     save_plots: bool
     output_directory: Path
     dpi: int
-    active_rate_window_minutes: int = 60
+
+
+@dataclass
+class SmartConfig:
+    passive_rate_max_age_minutes: int
+    heating_rate_max_age_minutes: int
+    cooling_rate_max_age_minutes: int
 
 
 @dataclass
@@ -153,6 +159,7 @@ class SimulationConfig:
     logging: LoggingConfig
     archiving: ArchivingConfig
     thermostat: ThermostatConfig
+    smart: SmartConfig
     house: HouseConfig
     environment: dict[str, Any]
     project_root: Path
@@ -343,11 +350,6 @@ def _load_plotting(
             "'dpi' must be a positive integer."
         )
 
-    active_rate_window = section.get("active_rate_window_minutes", 60)
-    if (isinstance(active_rate_window, bool) or not isinstance(active_rate_window, int)
-            or active_rate_window < 1):
-        raise ConfigError("'active_rate_window_minutes' must be a positive integer.")
-
     return PlottingConfig(
         show_plots=show_plots,
         save_plots=save_plots,
@@ -355,7 +357,6 @@ def _load_plotting(
             output_directory, project_root
         ),
         dpi=dpi,
-        active_rate_window_minutes=active_rate_window,
     )
 
 
@@ -395,6 +396,23 @@ def _load_archiving(config_data: dict) -> ArchivingConfig:
             "archiving.create_run_archive",
         ),
     )
+
+
+# ===========================================================================
+# Smart thermostat algorithm configuration
+# ===========================================================================
+
+def _load_smart(config_data: dict) -> SmartConfig:
+    section = _get_table(config_data, "smart", "smart")
+    values = {
+        "passive_rate_max_age_minutes": section.get("passive_rate_max_age_minutes", 45),
+        "heating_rate_max_age_minutes": section.get("heating_rate_max_age_minutes", 60),
+        "cooling_rate_max_age_minutes": section.get("cooling_rate_max_age_minutes", 60),
+    }
+    for option, value in values.items():
+        if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+            raise ConfigError(f"smart.{option} must be a positive integer.")
+    return SmartConfig(**values)
 
 
 # ===========================================================================
@@ -1016,12 +1034,13 @@ def _load_house(
 def load_config(
     config_path: str | Path | None = None,
     house_path: str | Path | None = None,
+    thermostat_path: str | Path | None = None,
     project_root: str | Path | None = None,
 ) -> SimulationConfig:
     """
     Load, validate, and convert the simulation configuration.
 
-    By default, config.toml and house.toml are loaded from the
+    By default, config.toml, thermostat.toml, and house.toml are loaded from the
     project root.
 
     Relative paths are resolved from the project root.
@@ -1054,6 +1073,10 @@ def load_config(
         house_path or "house.toml",
         root,
     )
+    thermostat_path = _resolve_path(
+        thermostat_path or "thermostat.toml",
+        root,
+    )
 
     # -----------------------------------------------------------------------
     # Load TOML files
@@ -1068,6 +1091,10 @@ def load_config(
         house_path,
         "house.toml",
     )
+    thermostat_data = _load_toml(
+        thermostat_path,
+        "thermostat.toml",
+    )
 
     # -----------------------------------------------------------------------
     # Build configuration objects
@@ -1081,8 +1108,9 @@ def load_config(
     archiving = _load_archiving(config_data)
 
     thermostat = _load_thermostat(
-        config_data,
+        thermostat_data,
     )
+    smart = _load_smart(thermostat_data)
 
     house = _load_house(
         house_data,
@@ -1108,6 +1136,7 @@ def load_config(
         logging=logging,
         archiving=archiving,
         thermostat=thermostat,
+        smart=smart,
         house=house,
         environment=environment,
         project_root=root,

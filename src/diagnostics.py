@@ -22,49 +22,55 @@ def _duration(minutes: int) -> str:
 def calculate_temperature_rate_signals(
     temperatures: list[float],
     actual_states: list[int],
-    active_window_minutes: int = 60,
-    passive_window_minutes: int = 45,
+    passive_max_age_minutes: int = 45,
+    heating_max_age_minutes: int = 60,
+    cooling_max_age_minutes: int = 60,
 ) -> tuple[list[float], list[float], list[float]]:
-    """Return held passive, heating, and cooling rates in °F/hour.
+    """Calculate measured rates from timestamped, state-specific observations.
 
-    Each rate uses only one-minute temperature increments observed while its
-    corresponding equipment state is active. The rolling window is measured
-    in simulation minutes. The passive trace holds during HVAC operation;
-    active traces return to zero while their equipment is off. These are
-    measured state-associated rates, not a causal
-    decomposition of HVAC heat from simultaneous envelope heat transfer.
+    Each one-minute blended-thermostat temperature change is assigned to the
+    equipment state that produced that interval (the preceding relay state).
+    Observations remain in that state's bucket until they exceed its maximum
+    age. The rate is the time-weighted mean of retained one-minute changes.
+    Inactive minutes are not inserted as zeroes. An empty/stale bucket returns
+    NaN so plots show a gap instead of presenting an old value as current.
     """
     from collections import deque
+    import math
 
     if len(temperatures) != len(actual_states):
         raise ValueError("Temperature and relay-state series must have equal lengths.")
-    if active_window_minutes < 1 or passive_window_minutes < 1:
-        raise ValueError("Rate windows must be positive.")
+    max_ages = {
+        "passive": passive_max_age_minutes,
+        "heat": heating_max_age_minutes,
+        "cool": cooling_max_age_minutes,
+    }
+    if any(isinstance(value, bool) or not isinstance(value, int) or value < 1
+           for value in max_ages.values()):
+        raise ValueError("Observation maximum ages must be positive integers.")
 
-    windows = {"passive": deque(), "heat": deque(), "cool": deque()}
-    sums = {"passive": 0.0, "heat": 0.0, "cool": 0.0}
-    counts = {"passive": 0, "heat": 0, "cool": 0}
-    held = {"passive": 0.0, "heat": 0.0, "cool": 0.0}
-    output = {"passive": [], "heat": [], "cool": []}
+    buckets = {name: deque() for name in max_ages}
+    sums = {name: 0.0 for name in max_ages}
+    output = {name: [] for name in max_ages}
 
-    for minute, (temperature, state) in enumerate(zip(temperatures, actual_states)):
+    for minute in range(len(temperatures)):
         if minute:
-            delta = temperature - temperatures[minute - 1]
-            signal = "heat" if state == 1 else "cool" if state == -1 else "passive"
-            window_size = passive_window_minutes if signal == "passive" else active_window_minutes
-            queue = windows[signal]
-            queue.append((minute, delta))
+            delta = temperatures[minute] - temperatures[minute - 1]
+            # Temperature interval [minute-1, minute] belongs to the relay
+            # state that was active during that interval.
+            previous_state = actual_states[minute - 1]
+            signal = "heat" if previous_state == 1 else "cool" if previous_state == -1 else "passive"
+            buckets[signal].append((minute, delta))
             sums[signal] += delta
-            counts[signal] += 1
-            while queue and queue[0][0] <= minute - window_size:
-                _, old_delta = queue.popleft()
-                sums[signal] -= old_delta
-                counts[signal] -= 1
-            if counts[signal]:
-                held[signal] = sums[signal] / counts[signal] * 60.0
-        output["passive"].append(held["passive"])
-        output["heat"].append(held["heat"] if state == 1 else 0.0)
-        output["cool"].append(held["cool"] if state == -1 else 0.0)
+
+        for name, bucket in buckets.items():
+            cutoff = minute - max_ages[name]
+            while bucket and bucket[0][0] <= cutoff:
+                _, old_delta = bucket.popleft()
+                sums[name] -= old_delta
+            output[name].append(
+                (sums[name] / len(bucket) * 60.0) if bucket else math.nan
+            )
 
     return output["passive"], output["heat"], output["cool"]
 
@@ -110,6 +116,9 @@ def write_scenario_log(
         *([f"wall_solar_gain_{name}_w" for name in (wall_solar_by_zone or {})]),
         *([f"room_net_heat_rate_{name}_w" for name in (room_net_flux_by_zone or {})]),
         "thermostat_temperature_f",
+        "thermostat_temperature_change_f",
+        "temperature_change_relay_state",
+        "temperature_change_relay_label",
         "passive_temperature_rate_f_per_hour",
         "active_heating_temperature_rate_f_per_hour",
         "active_cooling_temperature_rate_f_per_hour",
@@ -135,9 +144,15 @@ def write_scenario_log(
                 "attic_to_ceiling_heat_transfer_w": f"{(attic_to_ceiling_w[index] if attic_to_ceiling_w is not None else 0.0):.3f}",
                 "attic_solar_gain_w": f"{(attic_solar_w[index] if attic_solar_w is not None else 0.0):.3f}",
                 "thermostat_temperature_f": f"{thermostat_temperatures[index]:.3f}",
-                "passive_temperature_rate_f_per_hour": f"{temperature_trends[index]:.3f}",
-                "active_heating_temperature_rate_f_per_hour": f"{heating_temperature_rates[index]:.3f}",
-                "active_cooling_temperature_rate_f_per_hour": f"{cooling_temperature_rates[index]:.3f}",
+                "thermostat_temperature_change_f": (
+                    f"{thermostat_temperatures[index] - thermostat_temperatures[index - 1]:.3f}"
+                    if index > 0 else ""
+                ),
+                "temperature_change_relay_state": actual_states[index - 1] if index > 0 else "",
+                "temperature_change_relay_label": RELAY_LABELS[actual_states[index - 1]] if index > 0 else "",
+                "passive_temperature_rate_f_per_hour": f"{temperature_trends[index]:.3f}" if temperature_trends[index] == temperature_trends[index] else "",
+                "active_heating_temperature_rate_f_per_hour": f"{heating_temperature_rates[index]:.3f}" if heating_temperature_rates[index] == heating_temperature_rates[index] else "",
+                "active_cooling_temperature_rate_f_per_hour": f"{cooling_temperature_rates[index]:.3f}" if cooling_temperature_rates[index] == cooling_temperature_rates[index] else "",
                 "requested_relay_state": requested_states[index],
                 "requested_relay_label": RELAY_LABELS[requested_states[index]],
                 "actual_relay_state": actual_states[index],
@@ -249,7 +264,7 @@ def create_run_archive(
         "created_at": run_time.isoformat(timespec="seconds"),
         "archive": archive_path.name,
         "artifacts": [],
-        "configuration_files": ["config/config.toml", "config/house.toml"],
+        "configuration_files": ["config/config.toml", "config/thermostat.toml", "config/house.toml"],
     }
 
     with zipfile.ZipFile(archive_path, "w", compression=zipfile.ZIP_DEFLATED) as archive:
@@ -264,7 +279,7 @@ def create_run_archive(
             archive.write(path, arcname)
             manifest["artifacts"].append(arcname)
 
-        for filename in ("config.toml", "house.toml"):
+        for filename in ("config.toml", "thermostat.toml", "house.toml"):
             source = project_root / filename
             if source.is_file():
                 archive.write(source, f"config/{filename}")

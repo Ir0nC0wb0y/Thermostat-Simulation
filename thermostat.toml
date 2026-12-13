@@ -1,0 +1,49 @@
+[thermostat]
+# Setpoints, timing, sensor weights, predictive controls, etc.
+
+# [R] Valid modes:
+#   - off      (no heating, cooling, or fan)
+#   - fan_only (continuous fan, no temperature control)
+#   - cool     (cooling only)
+#   - heat     (heating only)
+#   - auto     (dual set point)
+#   - smart    (existing predictive single-setpoint control)
+mode = "auto"
+
+# REQUIRED depending on mode:
+# heat: heat_setpoint_f
+# cool: cool_setpoint_f
+# auto: heat_setpoint_f and cool_setpoint_f
+# smart: smart_setpoint_f
+# off / fan_only: none
+heat_setpoint_f = 69.0
+cool_setpoint_f = 74.0
+smart_setpoint_f = 72.0
+
+# [R] Temperature offset beyond a conventional heat/cool setpoint that
+# starts conditioning. Conditioning stops at the setpoint.
+# Applies to heat, cool, and auto; smart ignores this parameter.
+set_point_hysterisis_f = 0.5
+
+# REQUIRED: List of additional room sensors to ingest, thermostat has its own default sensor.
+# Use [] if no additional sensors are desired.
+sensors = ["kitchen", "bedroom_1", "bedroom_2", "bedroom_3"]
+
+[thermostat.equipment]
+# All timing values are minutes. Zero disables the corresponding restriction.
+min_active_time = 5
+min_inactive_time = 5
+min_fan_time_per_hour = 0
+min_fan_time = 5
+min_heat_cool_changeover_time = 90
+max_cycles_per_hour = 0
+fan_off_delay = 0
+
+# Mode Settings
+
+[smart]
+# Maximum age of timestamped blended-thermostat observations used by each
+# measured temperature-rate estimate. These are Smart control inputs.
+passive_rate_max_age_minutes = 45
+heating_rate_max_age_minutes = 60
+cooling_rate_max_age_minutes = 60
