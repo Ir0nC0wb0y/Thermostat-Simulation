@@ -9,6 +9,7 @@ from .config import load_config
 from .thermostat import Thermostat
 from .house import House
 from . import environments
+from .forecast import PerfectSimulationForecastProvider
 from .diagnostics import (
     calculate_performance_metrics,
     format_performance_summary,
@@ -118,9 +119,10 @@ def execute_simulation_suite(
     monitored_wall_solar_by_zone = {name: [] for name in house.zone_temps}
     monitored_room_flux_by_zone = {name: [] for name in house.zone_temps}
 
+    forecast_provider = PerfectSimulationForecastProvider(env_instance)
     for minute in range(env_instance.total_minutes):
         current_env = env_instance.get_conditions(minute)
-        current_forecast = env_instance.get_12h_forecast(minute)
+        current_forecast = forecast_provider.get_forecast(minute)
 
         # Only configured thermostat sensors are passed to the controller.
         zone_readings = {
@@ -377,35 +379,21 @@ if __name__ == "__main__":
             f"rise: {house_model.attic_rise_m:.2f} m"
         )
 
-    scenario_cfg = simulation_config.environment.get("scenarios", {})
-    def scenario_options(key, default_date, default_factor):
-        options = scenario_cfg.get(key, {}) if isinstance(scenario_cfg, dict) else {}
-        return (options.get("date", default_date), float(options.get("solar_weather_factor", default_factor)))
-
-    shoulder_date, shoulder_solar = scenario_options("florida_shoulder", "2026-04-15", 1.0)
-    summer_date, summer_solar = scenario_options("summer_burn", "2026-07-15", 1.0)
-    winter_date, winter_solar = scenario_options("winter_dip", "2026-01-15", 0.05)
-
-    scenarios = [
-        (
-            environments.FloridaShoulderEnvironment(shoulder_date, shoulder_solar),
-            "sim_1_multisensor_shoulder.png",
-            "Scenario 1: Florida Shoulder",
-            72.0,
-        ),
-        (
-            environments.SummerBurnEnvironment(summer_date, summer_solar),
-            "sim_2_multisensor_summer.png",
-            "Scenario 2: Summer Burn",
-            74.0,
-        ),
-        (
-            environments.WinterDipEnvironment(winter_date, winter_solar),
-            "sim_3_multisensor_winter.png",
-            "Scenario 3: Winter Dip",
-            70.0,
-        ),
-    ]
+    environment_config = simulation_config.environment
+    environment_classes = {
+        "florida_shoulder": environments.FloridaShoulderEnvironment,
+        "summer_burn": environments.SummerBurnEnvironment,
+        "winter_dip": environments.WinterDipEnvironment,
+    }
+    scenarios = []
+    for scenario_name, scenario_config in environment_config.scenarios.items():
+        environment_class = environment_classes.get(scenario_name, environments.Environment)
+        scenarios.append((
+            environment_class(scenario_config, environment_config.duration_hours),
+            scenario_config.plot_filename,
+            scenario_config.title,
+            scenario_config.start_temp_f,
+        ))
 
     performance_results = []
     run_artifacts = []

@@ -24,26 +24,3 @@ output_directory = "output/logs"
 # Bundle this run's plots, logs, and configuration into a timestamped ZIP.
 # Disable on devices where archive creation is unnecessary or resource-intensive.
 create_run_archive = true
-
-[environment]
-# Outdoor weather conditions
-# Eventually:
-#    minimum and maximum temperatures,
-#    solar conditions,
-#    humidity,
-#    wind, etc.
-
-[environment.scenarios.florida_shoulder]
-# Representative spring shoulder-season date and clear-sky factor.
-date = "2026-04-15"
-solar_weather_factor = 1.0
-
-[environment.scenarios.summer_burn]
-# Representative midsummer date and clear-sky factor.
-date = "2026-07-15"
-solar_weather_factor = 1.0
-
-[environment.scenarios.winter_dip]
-# Representative winter date; 0.05 retains a small diffuse component.
-date = "2026-01-15"
-solar_weather_factor = 0.05

@@ -85,6 +85,7 @@ class WrapperTests(unittest.TestCase):
             shutil.copy2(PROJECT_ROOT / "house.toml", temp_root / "house.toml")
             shutil.copy2(PROJECT_ROOT / "config.toml", temp_root / "config.toml")
             shutil.copy2(PROJECT_ROOT / "thermostat.toml", temp_root / "thermostat.toml")
+            shutil.copy2(PROJECT_ROOT / "environment.toml", temp_root / "environment.toml")
             config_text = (PROJECT_ROOT / "thermostat.toml").read_text()
             config_text = config_text.replace('active_mode = "auto"', 'active_mode = "off"')
             config_text = config_text.replace(

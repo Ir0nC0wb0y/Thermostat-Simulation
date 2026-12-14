@@ -104,6 +104,7 @@ class DiagnosticsTests(unittest.TestCase):
             root = Path(directory)
             (root / "house.toml").write_text((project_root / "house.toml").read_text())
             (root / "thermostat.toml").write_text((project_root / "thermostat.toml").read_text())
+            (root / "environment.toml").write_text((project_root / "environment.toml").read_text())
             config_text = (project_root / "config.toml").read_text()
             config_text = config_text.replace("save_logs = true", "save_logs = false")
             (root / "config.toml").write_text(config_text)
@@ -118,6 +119,7 @@ class DiagnosticsTests(unittest.TestCase):
             root = Path(directory)
             (root / "house.toml").write_text((project_root / "house.toml").read_text())
             (root / "thermostat.toml").write_text((project_root / "thermostat.toml").read_text())
+            (root / "environment.toml").write_text((project_root / "environment.toml").read_text())
             config_text = (project_root / "config.toml").read_text()
             config_text = config_text.replace(
                 "create_run_archive = true", "create_run_archive = false"
@@ -132,10 +134,10 @@ class DiagnosticsTests(unittest.TestCase):
             root = Path(directory)
             (root / "house.toml").write_text((project_root / "house.toml").read_text())
             (root / "thermostat.toml").write_text((project_root / "thermostat.toml").read_text())
+            (root / "environment.toml").write_text((project_root / "environment.toml").read_text())
             config_text = (project_root / "config.toml").read_text()
             start = config_text.index("[archiving]")
-            end = config_text.index("[environment]", start)
-            config_text = config_text[:start] + config_text[end:]
+            config_text = config_text[:start]
             (root / "config.toml").write_text(config_text)
             config = load_config(project_root=root)
             self.assertTrue(config.archiving.create_run_archive)
@@ -156,6 +158,7 @@ class DiagnosticsTests(unittest.TestCase):
             root = Path(directory)
             (root / "config.toml").write_text("[plotting]\nsave_plots = true\n")
             (root / "house.toml").write_text("[house]\nconditioned_area_ft2 = 1750\n")
+            (root / "environment.toml").write_text((Path(__file__).resolve().parents[1] / "environment.toml").read_text())
             output = root / "output"
             logs = output / "logs"
             plots = output / "plots"

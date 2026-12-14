@@ -157,6 +157,27 @@ class HouseConfig:
 
 
 @dataclass
+class EnvironmentScenarioConfig:
+    date: str
+    solar_weather_factor: float
+    outdoor_temp_mean_f: float
+    outdoor_temp_amplitude_f: float
+    outdoor_temp_peak_hour: float
+    solar_peak_w_m2: float
+    solar_start_hour: float
+    solar_end_hour: float
+    start_temp_f: float
+    title: str
+    plot_filename: str
+
+
+@dataclass
+class EnvironmentConfig:
+    duration_hours: float
+    scenarios: dict[str, EnvironmentScenarioConfig]
+
+
+@dataclass
 class SimulationConfig:
     plotting: PlottingConfig
     logging: LoggingConfig
@@ -164,7 +185,7 @@ class SimulationConfig:
     thermostat: ThermostatConfig
     measurements: MeasurementRatesConfig
     house: HouseConfig
-    environment: dict[str, Any]
+    environment: EnvironmentConfig
     project_root: Path
 
 
@@ -1041,6 +1062,53 @@ def _load_house(
 
 
 # ===========================================================================
+# Environment configuration
+# ===========================================================================
+
+def _load_environment(environment_data: dict) -> EnvironmentConfig:
+    section = _get_table(environment_data, "environment", "environment")
+    duration_hours = _positive(
+        _required(section, "duration_hours", "environment"),
+        "environment.duration_hours",
+    )
+    scenarios_data = _get_table(section, "scenarios", "environment")
+    scenarios: dict[str, EnvironmentScenarioConfig] = {}
+
+    for name, raw in scenarios_data.items():
+        if not isinstance(raw, dict):
+            raise ConfigError(f"environment.scenarios.{name} must be a TOML table.")
+        location = f"environment.scenarios.{name}"
+        solar_factor = _number(_required(raw, "solar_weather_factor", location), f"{location}.solar_weather_factor")
+        if not 0.0 <= solar_factor <= 1.0:
+            raise ConfigError(f"{location}.solar_weather_factor must be between 0 and 1.")
+        start_hour = _number(_required(raw, "solar_start_hour", location), f"{location}.solar_start_hour")
+        end_hour = _number(_required(raw, "solar_end_hour", location), f"{location}.solar_end_hour")
+        peak_hour = _number(_required(raw, "outdoor_temp_peak_hour", location), f"{location}.outdoor_temp_peak_hour")
+        for label, value in (("solar_start_hour", start_hour), ("solar_end_hour", end_hour), ("outdoor_temp_peak_hour", peak_hour)):
+            if not 0.0 <= value < 24.0:
+                raise ConfigError(f"{location}.{label} must be between 0 and 24 hours.")
+        if end_hour <= start_hour:
+            raise ConfigError(f"{location}.solar_end_hour must be later than solar_start_hour.")
+        scenarios[name] = EnvironmentScenarioConfig(
+            date=_string(_required(raw, "date", location), f"{location}.date"),
+            solar_weather_factor=solar_factor,
+            outdoor_temp_mean_f=_number(_required(raw, "outdoor_temp_mean_f", location), f"{location}.outdoor_temp_mean_f"),
+            outdoor_temp_amplitude_f=_nonnegative(_required(raw, "outdoor_temp_amplitude_f", location), f"{location}.outdoor_temp_amplitude_f"),
+            outdoor_temp_peak_hour=peak_hour,
+            solar_peak_w_m2=_nonnegative(_required(raw, "solar_peak_w_m2", location), f"{location}.solar_peak_w_m2"),
+            solar_start_hour=start_hour,
+            solar_end_hour=end_hour,
+            start_temp_f=_number(_required(raw, "start_temp_f", location), f"{location}.start_temp_f"),
+            title=_string(_required(raw, "title", location), f"{location}.title"),
+            plot_filename=_string(_required(raw, "plot_filename", location), f"{location}.plot_filename"),
+        )
+
+    if not scenarios:
+        raise ConfigError("environment.scenarios must contain at least one scenario.")
+    return EnvironmentConfig(duration_hours=duration_hours, scenarios=scenarios)
+
+
+# ===========================================================================
 # Public configuration loader
 # ===========================================================================
 
@@ -1048,13 +1116,14 @@ def load_config(
     config_path: str | Path | None = None,
     house_path: str | Path | None = None,
     thermostat_path: str | Path | None = None,
+    environment_path: str | Path | None = None,
     project_root: str | Path | None = None,
 ) -> SimulationConfig:
     """
     Load, validate, and convert the simulation configuration.
 
-    By default, config.toml, thermostat.toml, and house.toml are loaded from the
-    project root.
+    By default, config.toml, thermostat.toml, house.toml, and environment.toml
+    are loaded from the project root.
 
     Relative paths are resolved from the project root.
 
@@ -1090,6 +1159,10 @@ def load_config(
         thermostat_path or "thermostat.toml",
         root,
     )
+    environment_path = _resolve_path(
+        environment_path or "environment.toml",
+        root,
+    )
 
     # -----------------------------------------------------------------------
     # Load TOML files
@@ -1107,6 +1180,10 @@ def load_config(
     thermostat_data = _load_toml(
         thermostat_path,
         "thermostat.toml",
+    )
+    environment_data = _load_toml(
+        environment_path,
+        "environment.toml",
     )
 
     # -----------------------------------------------------------------------
@@ -1134,11 +1211,7 @@ def load_config(
     # Environment configuration
     # -----------------------------------------------------------------------
 
-    environment = _get_table(
-        config_data,
-        "environment",
-        "environment",
-    )
+    environment = _load_environment(environment_data)
 
     # -----------------------------------------------------------------------
     # Return unified configuration

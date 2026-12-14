@@ -278,7 +278,7 @@ def create_run_archive(
         "created_at": run_time.isoformat(timespec="seconds"),
         "archive": archive_path.name,
         "artifacts": [],
-        "configuration_files": ["config/config.toml", "config/thermostat.toml", "config/house.toml"],
+        "configuration_files": ["config/config.toml", "config/thermostat.toml", "config/house.toml", "config/environment.toml"],
     }
 
     with zipfile.ZipFile(archive_path, "w", compression=zipfile.ZIP_DEFLATED) as archive:
@@ -293,7 +293,7 @@ def create_run_archive(
             archive.write(path, arcname)
             manifest["artifacts"].append(arcname)
 
-        for filename in ("config.toml", "thermostat.toml", "house.toml"):
+        for filename in ("config.toml", "thermostat.toml", "house.toml", "environment.toml"):
             source = project_root / filename
             if source.is_file():
                 archive.write(source, f"config/{filename}")

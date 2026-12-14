@@ -13,7 +13,7 @@ The runtime dependencies are listed in `requirements.txt` (`numpy` and `matplotl
 ## Project setup (Windows / VS Code)
 
 1. Install Python from [python.org](https://www.python.org/downloads/) if it is not already installed. During installation, enable the option to add Python to PATH when available.
-2. Download or clone this repository, then open the project folder in VS Code. The project root is the folder containing `requirements.txt`, `config.toml`, and `house.toml`.
+2. Download or clone this repository, then open the project folder in VS Code. The project root is the folder containing `requirements.txt`, `config.toml`, `environment.toml`, `thermostat.toml`, and `house.toml`.
 3. Open a VS Code terminal (**Terminal → New Terminal**) and make sure it is running PowerShell in the project root.
 4. Create a virtual environment:
 
@@ -57,7 +57,7 @@ Run commands from the project root with the virtual environment activated:
 py -m src.main
 ```
 
-The simulation reads general run settings and environment scenarios from `config.toml`, thermostat behavior and measurement settings from `thermostat.toml`, and house geometry from `house.toml`. Review these files before running to select the thermostat mode, setpoints, environment scenarios, house properties, and output options.
+The simulation reads general run and output settings from `config.toml`, actual environment scenarios from `environment.toml`, thermostat behavior and measurement settings from `thermostat.toml`, and house geometry and physics settings from `house.toml`. Review these files before running to select the thermostat mode, setpoints, environment scenarios, house properties, and output options.
 
 By default, plots and detailed CSV logs are written beneath `output/`. If run archiving is enabled in `config.toml`, the run's plots, logs, configuration files, performance summary, and run manifest are bundled into a timestamped ZIP archive. The normal console output shows scenario progress and artifact paths. To also print house geometry diagnostics in PowerShell, run:
 

@@ -1,0 +1,49 @@
+# Actual environmental conditions used by the house simulation.
+# Forecast estimates are generated separately and must not expose future actual conditions.
+
+[environment]
+# Total simulated duration. The existing timeline uses 48 hours (-12h through +36h).
+duration_hours = 48
+
+[environment.scenarios.florida_shoulder]
+# Representative spring shoulder-season conditions.
+date = "2026-04-15"
+solar_weather_factor = 1.0
+outdoor_temp_mean_f = 69.0
+outdoor_temp_amplitude_f = 17.0
+outdoor_temp_peak_hour = 16.0
+solar_peak_w_m2 = 2200.0
+solar_start_hour = 6.0
+solar_end_hour = 18.0
+start_temp_f = 72.0
+title = "Scenario 1: Florida Shoulder"
+plot_filename = "sim_1_multisensor_shoulder.png"
+
+[environment.scenarios.summer_burn]
+# Representative hot summer conditions.
+date = "2026-07-15"
+solar_weather_factor = 1.0
+outdoor_temp_mean_f = 85.0
+outdoor_temp_amplitude_f = 11.0
+outdoor_temp_peak_hour = 16.0
+solar_peak_w_m2 = 2800.0
+solar_start_hour = 6.0
+solar_end_hour = 18.0
+start_temp_f = 74.0
+title = "Scenario 2: Summer Burn"
+plot_filename = "sim_2_multisensor_summer.png"
+
+[environment.scenarios.winter_dip]
+# Representative winter cold snap; the solar curve is zero while the house's
+# solar-position model retains the configured diffuse-weather factor.
+date = "2026-01-15"
+solar_weather_factor = 0.05
+outdoor_temp_mean_f = 44.5
+outdoor_temp_amplitude_f = 10.5
+outdoor_temp_peak_hour = 12.6666666667
+solar_peak_w_m2 = 0.0
+solar_start_hour = 6.0
+solar_end_hour = 18.0
+start_temp_f = 70.0
+title = "Scenario 3: Winter Dip"
+plot_filename = "sim_3_multisensor_winter.png"

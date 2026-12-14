@@ -37,8 +37,11 @@ class SolarTests(unittest.TestCase):
     def test_clear_sky_produces_more_gain_than_overcast(self):
         clear_house = House(self.config.house)
         cloudy_house = House(self.config.house)
-        clear_env = FloridaShoulderEnvironment().get_conditions(720)
-        cloudy_env = WinterDipEnvironment().get_conditions(720)
+        clear_scenario = self.config.environment.scenarios["florida_shoulder"]
+        cloudy_scenario = self.config.environment.scenarios["winter_dip"]
+        duration = self.config.environment.duration_hours
+        clear_env = FloridaShoulderEnvironment(clear_scenario, duration).get_conditions(720)
+        cloudy_env = WinterDipEnvironment(cloudy_scenario, duration).get_conditions(720)
         clear_env["minute"] = 720
         cloudy_env["minute"] = 720
         clear_house.update_physics(clear_env, 0)
@@ -49,7 +52,8 @@ class SolarTests(unittest.TestCase):
     def test_solar_can_be_disabled(self):
         house_config = replace(self.config.house, solar=replace(self.config.house.solar, enabled=False))
         house = House(house_config)
-        house.update_physics(FloridaShoulderEnvironment().get_conditions(720), 0)
+        scenario = self.config.environment.scenarios["florida_shoulder"]
+        house.update_physics(FloridaShoulderEnvironment(scenario, self.config.environment.duration_hours).get_conditions(720), 0)
         self.assertEqual(house.last_solar_gains_w, 0.0)
 
 

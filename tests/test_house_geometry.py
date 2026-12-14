@@ -70,6 +70,7 @@ def test_explicit_unassigned_floor_area_override_is_honored(tmp_path):
 
     shutil.copy2(PROJECT_ROOT / "config.toml", tmp_path / "config.toml")
     shutil.copy2(PROJECT_ROOT / "thermostat.toml", tmp_path / "thermostat.toml")
+    shutil.copy2(PROJECT_ROOT / "environment.toml", tmp_path / "environment.toml")
     house_text = (PROJECT_ROOT / "house.toml").read_text()
     house_text = house_text.replace(
         'unassigned_area_distribution = "proportional"',

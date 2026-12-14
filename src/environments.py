@@ -1,62 +1,58 @@
-# environments.py
+"""Deterministic actual-weather scenarios for the house simulation.
+
+Forecast generation deliberately does not live here. Environments describe
+what actually happens; an external forecast provider will independently
+estimate those conditions for the thermostat.
+"""
+
 import numpy as np
 
-class FloridaShoulderEnvironment:
-    """Scenario 1: Cold mornings (52°F), scorching afternoons (86°F), clear intense sun."""
-    def __init__(self, scenario_date="2026-04-15", solar_weather_factor=1.0):
-        self.scenario_date = scenario_date
-        self.solar_weather_factor = float(solar_weather_factor)
-        self.total_minutes = 48 * 60
-        self.time_axis = np.arange(0, self.total_minutes)
-        self.outdoor_temps = 69.0 + 17.0 * np.sin(2 * np.pi * (self.time_axis - 600) / 1440)
-        self.solar_radiation = np.zeros(self.total_minutes)
-        for t in range(self.total_minutes):
-            if 360 < (t % 1440) < 1080: 
-                self.solar_radiation[t] = 2200.0 * np.sin(np.pi * ((t % 1440) - 360) / 720)
-
-    def get_conditions(self, minute):
-        return {"outdoor_temp": self.outdoor_temps[minute], "solar_load": self.solar_radiation[minute], "scenario_date": self.scenario_date, "solar_weather_factor": self.solar_weather_factor}
-        
-    def get_12h_forecast(self, current_minute):
-        end_idx = min(current_minute + 720, self.total_minutes)
-        return self.outdoor_temps[current_minute:end_idx]
+from .config import EnvironmentScenarioConfig
 
 
-class SummerBurnEnvironment:
-    """Scenario 2: Hot nights (74°F) climbing to blistering afternoons (96°F), heavy radiation."""
-    def __init__(self, scenario_date="2026-07-15", solar_weather_factor=1.0):
-        self.scenario_date = scenario_date
-        self.solar_weather_factor = float(solar_weather_factor)
-        self.total_minutes = 48 * 60
-        self.time_axis = np.arange(0, self.total_minutes)
-        self.outdoor_temps = 85.0 + 11.0 * np.sin(2 * np.pi * (self.time_axis - 600) / 1440)
-        self.solar_radiation = np.zeros(self.total_minutes)
-        for t in range(self.total_minutes):
-            if 360 < (t % 1440) < 1080: 
-                self.solar_radiation[t] = 2800.0 * np.sin(np.pi * ((t % 1440) - 360) / 720)
+class Environment:
+    """Generate actual outdoor temperature and solar scenario conditions."""
 
-    def get_conditions(self, minute):
-        return {"outdoor_temp": self.outdoor_temps[minute], "solar_load": self.solar_radiation[minute], "scenario_date": self.scenario_date, "solar_weather_factor": self.solar_weather_factor}
-        
-    def get_12h_forecast(self, current_minute):
-        end_idx = min(current_minute + 720, self.total_minutes)
-        return self.outdoor_temps[current_minute:end_idx]
+    def __init__(self, config: EnvironmentScenarioConfig, duration_hours: float):
+        self.config = config
+        self.scenario_date = config.date
+        self.solar_weather_factor = float(config.solar_weather_factor)
+        self.total_minutes = int(round(duration_hours * 60.0))
+        self.time_axis = np.arange(self.total_minutes)
+
+        peak_minute = config.outdoor_temp_peak_hour * 60.0
+        self.outdoor_temps = config.outdoor_temp_mean_f + config.outdoor_temp_amplitude_f * np.cos(
+            2.0 * np.pi * (self.time_axis - peak_minute) / 1440.0
+        )
+
+        self.solar_radiation = np.zeros(self.total_minutes, dtype=float)
+        daylight_start = config.solar_start_hour * 60.0
+        daylight_end = config.solar_end_hour * 60.0
+        daylight_duration = daylight_end - daylight_start
+        minute_of_day = self.time_axis % 1440
+        daylight = (minute_of_day > daylight_start) & (minute_of_day < daylight_end)
+        self.solar_radiation[daylight] = config.solar_peak_w_m2 * np.sin(
+            np.pi * (minute_of_day[daylight] - daylight_start) / daylight_duration
+        )
+
+    def get_conditions(self, minute: int) -> dict:
+        if not 0 <= minute < self.total_minutes:
+            raise IndexError(f"Environment minute {minute} is outside the simulation.")
+        return {
+            "outdoor_temp": float(self.outdoor_temps[minute]),
+            "solar_load": float(self.solar_radiation[minute]),
+            "scenario_date": self.scenario_date,
+            "solar_weather_factor": self.solar_weather_factor,
+        }
 
 
-class WinterDipEnvironment:
-    """Scenario 3: Brisk daytime (55°F) crashing to a freezing overnight low (34°F), heavy overcast."""
-    def __init__(self, scenario_date="2026-01-15", solar_weather_factor=0.05):
-        self.scenario_date = scenario_date
-        self.solar_weather_factor = float(solar_weather_factor)
-        self.total_minutes = 48 * 60
-        self.time_axis = np.arange(0, self.total_minutes)
-        self.outdoor_temps = 44.5 + 10.5 * np.sin(2 * np.pi * (self.time_axis - 400) / 1440)
-        self.solar_radiation = np.zeros(self.total_minutes) # Dense cloud cover: Zero radiant energy
+class FloridaShoulderEnvironment(Environment):
+    """Representative spring shoulder-season scenario."""
 
-    def get_conditions(self, minute):
-        return {"outdoor_temp": self.outdoor_temps[minute], "solar_load": self.solar_radiation[minute], "scenario_date": self.scenario_date, "solar_weather_factor": self.solar_weather_factor}
-        
-    def get_12h_forecast(self, current_minute):
-        end_idx = min(current_minute + 720, self.total_minutes)
-        return self.outdoor_temps[current_minute:end_idx]
 
+class SummerBurnEnvironment(Environment):
+    """Representative hot summer scenario."""
+
+
+class WinterDipEnvironment(Environment):
+    """Representative winter cold-snap scenario."""
