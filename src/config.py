@@ -28,9 +28,11 @@ class PlottingConfig:
 
 @dataclass
 class SmartConfig:
-    passive_rate_max_age_minutes: int
-    heating_rate_max_age_minutes: int
-    cooling_rate_max_age_minutes: int
+    passive_average_minutes: int
+    heating_average_minutes: int
+    heating_max_age_minutes: int
+    cooling_average_minutes: int
+    cooling_max_age_minutes: int
 
 
 @dataclass
@@ -52,6 +54,7 @@ class EquipmentConfig:
     min_fan_time: float
     min_heat_cool_changeover_time: float
     max_cycles_per_hour: int
+    fan_on_delay: float
     fan_off_delay: float
 
 
@@ -403,15 +406,25 @@ def _load_archiving(config_data: dict) -> ArchivingConfig:
 # ===========================================================================
 
 def _load_smart(config_data: dict) -> SmartConfig:
-    section = _get_table(config_data, "smart", "smart")
+    thermostat = _get_table(config_data, "thermostat", "thermostat")
+    modes = _get_table(thermostat, "mode", "thermostat")
+    smart = _get_table(modes, "smart", "thermostat.mode")
+    rates = _get_table(smart, "rates", "thermostat.mode.smart")
     values = {
-        "passive_rate_max_age_minutes": section.get("passive_rate_max_age_minutes", 45),
-        "heating_rate_max_age_minutes": section.get("heating_rate_max_age_minutes", 60),
-        "cooling_rate_max_age_minutes": section.get("cooling_rate_max_age_minutes", 60),
+        "passive_average_minutes": rates.get("passive_average_minutes", 45),
+        "heating_average_minutes": rates.get("heating_average_minutes", 60),
+        "heating_max_age_minutes": rates.get("heating_max_age_minutes", 180),
+        "cooling_average_minutes": rates.get("cooling_average_minutes", 60),
+        "cooling_max_age_minutes": rates.get("cooling_max_age_minutes", 180),
     }
     for option, value in values.items():
         if isinstance(value, bool) or not isinstance(value, int) or value < 1:
-            raise ConfigError(f"smart.{option} must be a positive integer.")
+            raise ConfigError(f"thermostat.mode.smart.rates.{option} must be a positive integer.")
+    for signal in ("heating", "cooling"):
+        if values[f"{signal}_average_minutes"] > values[f"{signal}_max_age_minutes"]:
+            raise ConfigError(
+                f"{signal}_average_minutes cannot exceed {signal}_max_age_minutes."
+            )
     return SmartConfig(**values)
 
 
@@ -425,9 +438,10 @@ def _load_thermostat(config_data: dict) -> ThermostatConfig:
         config_data, "thermostat", "thermostat"
     )
 
+    mode_data = _get_table(section, "mode", "thermostat")
     mode = _string(
-        _required(section, "mode", "thermostat"),
-        "thermostat.mode",
+        _required(section, "active_mode", "thermostat"),
+        "thermostat.active_mode",
     ).lower()
 
     valid_modes = {
@@ -455,27 +469,22 @@ def _load_thermostat(config_data: dict) -> ThermostatConfig:
         "smart": ("smart_setpoint_f",),
     }
 
-    setpoint_names = (
-        "heat_setpoint_f",
-        "cool_setpoint_f",
-        "smart_setpoint_f",
-    )
-
-    setpoints = {}
-
-    for name in setpoint_names:
-
-        if name in required_setpoints[mode]:
-            value = _number(
-                _required(section, name, "thermostat"),
-                f"thermostat.{name}",
-            )
-
-            setpoints[name] = fahrenheit_to_celsius(value)
-
-        else:
-            # Unused setpoints are intentionally ignored.
-            setpoints[name] = None
+    mode_section = mode_data.get(mode, {})
+    if not isinstance(mode_section, dict):
+        raise ConfigError(f"thermostat.mode.{mode} must be a TOML table.")
+    setpoint_names = ("heat_setpoint_f", "cool_setpoint_f", "smart_setpoint_f")
+    mode_keys = {
+        "heat": {"heat_setpoint_f": "setpoint_f"},
+        "cool": {"cool_setpoint_f": "setpoint_f"},
+        "auto": {"heat_setpoint_f": "heat_setpoint_f", "cool_setpoint_f": "cool_setpoint_f"},
+        "smart": {"smart_setpoint_f": "setpoint_f"},
+        "off": {}, "fan_only": {},
+    }
+    setpoints = {name: None for name in setpoint_names}
+    for name, key in mode_keys[mode].items():
+        value = _number(_required(mode_section, key, f"thermostat.mode.{mode}"),
+                        f"thermostat.mode.{mode}.{key}")
+        setpoints[name] = fahrenheit_to_celsius(value)
 
     # In auto mode, cooling must be set above heating.
     heat = setpoints["heat_setpoint_f"]
@@ -541,6 +550,10 @@ def _load_thermostat(config_data: dict) -> ThermostatConfig:
         raise ConfigError(
             "thermostat.equipment.max_cycles_per_hour must be a nonnegative integer."
         )
+    fan_on_delay = _nonnegative(
+        equipment_data.get("fan_on_delay", 0),
+        "thermostat.equipment.fan_on_delay",
+    )
     fan_off_delay = _nonnegative(
         equipment_data.get("fan_off_delay", 0),
         "thermostat.equipment.fan_off_delay",
@@ -552,6 +565,7 @@ def _load_thermostat(config_data: dict) -> ThermostatConfig:
         min_fan_time=min_fan_time,
         min_heat_cool_changeover_time=min_heat_cool_changeover_time,
         max_cycles_per_hour=max_cycles_value,
+        fan_on_delay=fan_on_delay,
         fan_off_delay=fan_off_delay,
     )
 

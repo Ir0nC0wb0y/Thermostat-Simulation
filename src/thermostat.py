@@ -36,6 +36,7 @@ class Thermostat:
                 equipment_config, "min_heat_cool_changeover_time", 0
             ),
             max_cycles_per_hour=getattr(equipment_config, "max_cycles_per_hour", 0),
+            fan_on_delay=getattr(equipment_config, "fan_on_delay", 0),
             fan_off_delay=getattr(equipment_config, "fan_off_delay", 0),
         )
 

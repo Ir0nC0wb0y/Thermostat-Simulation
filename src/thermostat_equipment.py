@@ -22,6 +22,7 @@ class ThermostatEquipment:
         min_fan_time: float = 0,
         min_heat_cool_changeover_time: float = 0,
         max_cycles_per_hour: int = 0,
+        fan_on_delay: float = 0,
         fan_off_delay: float = 0,
     ):
         values = {
@@ -30,6 +31,7 @@ class ThermostatEquipment:
             "min_fan_time_per_hour": min_fan_time_per_hour,
             "min_fan_time": min_fan_time,
             "min_heat_cool_changeover_time": min_heat_cool_changeover_time,
+            "fan_on_delay": fan_on_delay,
             "fan_off_delay": fan_off_delay,
         }
         for name, value in values.items():
@@ -50,7 +52,10 @@ class ThermostatEquipment:
         self.min_fan_time = float(min_fan_time)
         self.min_heat_cool_changeover_time = float(min_heat_cool_changeover_time)
         self.max_cycles_per_hour = max_cycles_per_hour
+        self.fan_on_delay = float(fan_on_delay)
         self.fan_off_delay = float(fan_off_delay)
+        self.pending_active_state: int | None = None
+        self.pending_active_started_at: float | None = None
 
         self.actual_state = 0
         self.active_started_at: float | None = None
@@ -130,6 +135,8 @@ class ThermostatEquipment:
         mode = mode.lower()
 
         if mode in ("off", "fan_only"):
+            self.pending_active_state = None
+            self.pending_active_started_at = None
             self.last_reason = "off_mode" if mode == "off" else "fan_only_mode"
             if self.actual_state in (-1, 1):
                 self.last_active_ended_at = now
@@ -165,12 +172,32 @@ class ThermostatEquipment:
                 self.last_reason = "conditioning_stopped" if requested_state == 0 else "changeover_or_restart_pending"
 
         else:
+            if requested_state not in (-1, 1):
+                self.pending_active_state = None
+                self.pending_active_started_at = None
             if requested_state in (-1, 1) and self._can_start(requested_state, now):
-                actual = requested_state
-                self.active_started_at = now
-                self.cycle_starts.append(now)
-                self._fan_block_remaining = 0.0
-                self.last_reason = "request_accepted"
+                if self.fan_on_delay > 0:
+                    if self.pending_active_state != requested_state:
+                        self.pending_active_state = requested_state
+                        self.pending_active_started_at = now
+                    elapsed_pre_fan = now - (self.pending_active_started_at if self.pending_active_started_at is not None else now)
+                    if elapsed_pre_fan < self.fan_on_delay:
+                        actual = 2
+                        self.last_reason = "fan_on_delay"
+                    else:
+                        actual = requested_state
+                        self.active_started_at = now
+                        self.cycle_starts.append(now)
+                        self.pending_active_state = None
+                        self.pending_active_started_at = None
+                        self._fan_block_remaining = 0.0
+                        self.last_reason = "request_accepted"
+                else:
+                    actual = requested_state
+                    self.active_started_at = now
+                    self.cycle_starts.append(now)
+                    self._fan_block_remaining = 0.0
+                    self.last_reason = "request_accepted"
             elif requested_state in (-1, 1):
                 if self.last_active_ended_at is not None:
                     inactive_elapsed = now - self.last_active_ended_at

@@ -108,6 +108,20 @@ class EquipmentTests(unittest.TestCase):
         self.assertEqual(equipment.apply(0, 2, "heat"), 2)
         self.assertEqual(equipment.apply(0, 3, "heat"), 0)
 
+    def test_fan_on_delay_precedes_conditioning(self):
+        equipment = ThermostatEquipment(fan_on_delay=2)
+        self.assertEqual(equipment.apply(1, 0, "heat"), 2)
+        self.assertEqual(equipment.apply(1, 1, "heat"), 2)
+        self.assertEqual(equipment.apply(1, 2, "heat"), 1)
+
+    def test_fan_on_delay_resets_when_conditioning_request_clears(self):
+        equipment = ThermostatEquipment(fan_on_delay=2)
+        self.assertEqual(equipment.apply(1, 0, "heat"), 2)
+        self.assertEqual(equipment.apply(0, 1, "heat"), 0)
+        self.assertEqual(equipment.apply(1, 2, "heat"), 2)
+        self.assertEqual(equipment.apply(1, 3, "heat"), 2)
+        self.assertEqual(equipment.apply(1, 4, "heat"), 1)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

@@ -157,9 +157,11 @@ def execute_simulation_suite(
         calculate_temperature_rate_signals(
             monitored_average,
             monitored_relay_actions,
-            passive_max_age_minutes=simulation_config.smart.passive_rate_max_age_minutes,
-            heating_max_age_minutes=simulation_config.smart.heating_rate_max_age_minutes,
-            cooling_max_age_minutes=simulation_config.smart.cooling_rate_max_age_minutes,
+            passive_average_minutes=simulation_config.smart.passive_average_minutes,
+            heating_average_minutes=simulation_config.smart.heating_average_minutes,
+            heating_max_age_minutes=simulation_config.smart.heating_max_age_minutes,
+            cooling_average_minutes=simulation_config.smart.cooling_average_minutes,
+            cooling_max_age_minutes=simulation_config.smart.cooling_max_age_minutes,
         )
     )
 
@@ -202,7 +204,11 @@ def execute_simulation_suite(
             attic_node_temperatures=monitored_attic_nodes,
             slab_temperatures=monitored_slab_temp,
         )
-        print(f"Scenario log saved: {log_path}")
+        try:
+            display_path = log_path.relative_to(simulation_config.project_root)
+        except ValueError:
+            display_path = log_path
+        print(f"  Log:  {display_path}")
         artifact_paths.append(log_path)
     fig, (ax1, ax2, ax3) = plt.subplots(
         3,
@@ -274,16 +280,16 @@ def execute_simulation_suite(
 
     ax2.plot(
         time_hours, monitored_passive_rates,
-        label=f"Passive Temperature Rate (last {simulation_config.smart.passive_rate_max_age_minutes} min)", color="#1abc9c", linewidth=1.8,
+        label=f"Passive Temperature Rate (avg {simulation_config.smart.passive_average_minutes} min)", color="#1abc9c", linewidth=1.8,
     )
     ax2.plot(
         time_hours, monitored_heating_rates,
-        label=f"Active Heating Rate (last {simulation_config.smart.heating_rate_max_age_minutes} min)",
+        label=f"Active Heating Rate (avg {simulation_config.smart.heating_average_minutes} min; max age {simulation_config.smart.heating_max_age_minutes} min)",
         color="#e74c3c", linewidth=1.6,
     )
     ax2.plot(
         time_hours, monitored_cooling_rates,
-        label=f"Active Cooling Rate (last {simulation_config.smart.cooling_rate_max_age_minutes} min)",
+        label=f"Active Cooling Rate (avg {simulation_config.smart.cooling_average_minutes} min; max age {simulation_config.smart.cooling_max_age_minutes} min)",
         color="#3498db", linewidth=1.6,
     )
     ax2.axhline(y=0.0, color="#7f8c8d", linestyle="-", linewidth=1)
@@ -332,7 +338,11 @@ def execute_simulation_suite(
         plot_config.output_directory.mkdir(parents=True, exist_ok=True)
         output_path = plot_config.output_directory / filename
         fig.savefig(output_path, dpi=plot_config.dpi)
-        print(f"Plot saved: {output_path}")
+        try:
+            display_path = output_path.relative_to(simulation_config.project_root)
+        except ValueError:
+            display_path = output_path
+        print(f"  Plot: {display_path}")
         artifact_paths.append(output_path)
 
     metrics = calculate_performance_metrics(
@@ -344,24 +354,27 @@ def execute_simulation_suite(
 if __name__ == "__main__":
     simulation_config = load_config()
 
-    print("Initializing configurable multi-zone simulation suite...")
-    house_model = House(simulation_config.house)
-    floor_areas = {
-        floor: sum(area for name, area in house_model.zone_areas_m2.items() if house_model.zone_floors[name] == floor)
-        for floor in sorted(set(house_model.zone_floors.values()), key=lambda value: {"basement": 0, "ground": 1, "second": 2, "third": 3}[value])
-    }
-    print(
-        f"Foundation: {house_model.foundation_type}; "
-        f"conditioned area: {simulation_config.house.conditioned_area_m2:.1f} m²"
-    )
-    for floor, area in floor_areas.items():
-        print(f"  {floor.title()} floor: {area:.1f} m²")
-    print(
-        f"  Attic ({house_model.attic_geometry_mode}): {house_model.attic_volume_m3:.1f} m³; "
-        f"plan area: {house_model.attic_plan_area_m2:.1f} m²; "
-        f"roof area: {house_model.attic_roof_area_m2:.1f} m²; "
-        f"rise: {house_model.attic_rise_m:.2f} m"
-    )
+    import os
+    verbose = os.environ.get("THERMOSTAT_VERBOSE", "").strip().lower() in {"1", "true", "yes", "on"}
+    print("Initializing simulation suite...")
+    if verbose:
+        house_model = House(simulation_config.house)
+        floor_areas = {
+            floor: sum(area for name, area in house_model.zone_areas_m2.items() if house_model.zone_floors[name] == floor)
+            for floor in sorted(set(house_model.zone_floors.values()), key=lambda value: {"basement": 0, "ground": 1, "second": 2, "third": 3}[value])
+        }
+        print(
+            f"Foundation: {house_model.foundation_type}; "
+            f"conditioned area: {simulation_config.house.conditioned_area_m2:.1f} m²"
+        )
+        for floor, area in floor_areas.items():
+            print(f"  {floor.title()} floor: {area:.1f} m²")
+        print(
+            f"  Attic ({house_model.attic_geometry_mode}): {house_model.attic_volume_m3:.1f} m³; "
+            f"plan area: {house_model.attic_plan_area_m2:.1f} m²; "
+            f"roof area: {house_model.attic_roof_area_m2:.1f} m²; "
+            f"rise: {house_model.attic_rise_m:.2f} m"
+        )
 
     scenario_cfg = simulation_config.environment.get("scenarios", {})
     def scenario_options(key, default_date, default_factor):
@@ -396,7 +409,8 @@ if __name__ == "__main__":
     performance_results = []
     run_artifacts = []
 
-    for environment, filename, title, start_temp in scenarios:
+    for scenario_index, (environment, filename, title, start_temp) in enumerate(scenarios, start=1):
+        print(f"\n[{scenario_index}/{len(scenarios)}] {title.split(': ', 1)[-1]}")
         _, metrics, scenario_artifacts = execute_simulation_suite(
             environment,
             filename,
@@ -421,7 +435,11 @@ if __name__ == "__main__":
             simulation_config.project_root,
             summary_text,
         )
-        print(f"\nRun archive saved: {archive_path}")
+        try:
+            display_archive = archive_path.relative_to(simulation_config.project_root)
+        except ValueError:
+            display_archive = archive_path
+        print(f"\nRun archive saved: {display_archive}")
     else:
         print("\nRun archive creation disabled by configuration.")
     print("\nSimulation suite complete.")

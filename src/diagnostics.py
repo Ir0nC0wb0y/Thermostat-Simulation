@@ -22,55 +22,53 @@ def _duration(minutes: int) -> str:
 def calculate_temperature_rate_signals(
     temperatures: list[float],
     actual_states: list[int],
-    passive_max_age_minutes: int = 45,
-    heating_max_age_minutes: int = 60,
-    cooling_max_age_minutes: int = 60,
+    passive_average_minutes: int = 45,
+    heating_average_minutes: int = 60,
+    heating_max_age_minutes: int = 180,
+    cooling_average_minutes: int = 60,
+    cooling_max_age_minutes: int = 180,
 ) -> tuple[list[float], list[float], list[float]]:
-    """Calculate measured rates from timestamped, state-specific observations.
+    """Calculate state-attributed temperature rates from recent observations.
 
-    Each one-minute blended-thermostat temperature change is assigned to the
-    equipment state that produced that interval (the preceding relay state).
-    Observations remain in that state's bucket until they exceed its maximum
-    age. The rate is the time-weighted mean of retained one-minute changes.
-    Inactive minutes are not inserted as zeroes. An empty/stale bucket returns
-    NaN so plots show a gap instead of presenting an old value as current.
+    Average windows determine which observations contribute to the rate. Active
+    heating/cooling max ages determine how long their observations remain valid.
+    Passive observations use their averaging window as their validity horizon.
+    Inactive minutes are never inserted as zero-valued observations.
     """
     from collections import deque
     import math
 
     if len(temperatures) != len(actual_states):
         raise ValueError("Temperature and relay-state series must have equal lengths.")
-    max_ages = {
-        "passive": passive_max_age_minutes,
-        "heat": heating_max_age_minutes,
-        "cool": cooling_max_age_minutes,
+    settings = {
+        "passive": (passive_average_minutes, passive_average_minutes),
+        "heat": (heating_average_minutes, heating_max_age_minutes),
+        "cool": (cooling_average_minutes, cooling_max_age_minutes),
     }
-    if any(isinstance(value, bool) or not isinstance(value, int) or value < 1
-           for value in max_ages.values()):
-        raise ValueError("Observation maximum ages must be positive integers.")
+    for name, (average, max_age) in settings.items():
+        for label, value in (("average window", average), ("maximum age", max_age)):
+            if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+                raise ValueError(f"{name} {label} must be a positive integer.")
+        if average > max_age:
+            raise ValueError(f"{name} average window cannot exceed maximum age.")
 
-    buckets = {name: deque() for name in max_ages}
-    sums = {name: 0.0 for name in max_ages}
-    output = {name: [] for name in max_ages}
-
+    buckets = {name: deque() for name in settings}
+    output = {name: [] for name in settings}
     for minute in range(len(temperatures)):
         if minute:
             delta = temperatures[minute] - temperatures[minute - 1]
-            # Temperature interval [minute-1, minute] belongs to the relay
-            # state that was active during that interval.
             previous_state = actual_states[minute - 1]
             signal = "heat" if previous_state == 1 else "cool" if previous_state == -1 else "passive"
             buckets[signal].append((minute, delta))
-            sums[signal] += delta
 
         for name, bucket in buckets.items():
-            cutoff = minute - max_ages[name]
-            while bucket and bucket[0][0] <= cutoff:
-                _, old_delta = bucket.popleft()
-                sums[name] -= old_delta
-            output[name].append(
-                (sums[name] / len(bucket) * 60.0) if bucket else math.nan
-            )
+            average_window, max_age = settings[name]
+            retention_cutoff = minute - max_age
+            while bucket and bucket[0][0] <= retention_cutoff:
+                bucket.popleft()
+            average_cutoff = minute - average_window
+            recent = [delta for timestamp, delta in bucket if timestamp > average_cutoff]
+            output[name].append(sum(recent) / len(recent) * 60.0 if recent else math.nan)
 
     return output["passive"], output["heat"], output["cool"]
 

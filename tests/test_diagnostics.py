@@ -58,8 +58,9 @@ class DiagnosticsTests(unittest.TestCase):
         states = [1, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0]
         temps = [70.0, 70.5, 71.0, 71.1, 71.2, 71.3, 71.8, 71.9, 72.0, 72.1, 72.2, 72.3]
         passive, heating, cooling = calculate_temperature_rate_signals(
-            temps, states, passive_max_age_minutes=3,
-            heating_max_age_minutes=4, cooling_max_age_minutes=4,
+            temps, states, passive_average_minutes=3,
+            heating_average_minutes=4, heating_max_age_minutes=4,
+            cooling_average_minutes=2, cooling_max_age_minutes=4,
         )
         self.assertAlmostEqual(heating[1], 30.0)
         self.assertAlmostEqual(heating[5], 30.0)  # recent samples, no idle zero dilution
@@ -71,8 +72,9 @@ class DiagnosticsTests(unittest.TestCase):
         states = [0, 0, 1, 1, 0, 0, 0]
         temps = [70.0, 70.1, 70.6, 71.1, 71.2, 71.3, 71.4]
         passive, heating, cooling = calculate_temperature_rate_signals(
-            temps, states, passive_max_age_minutes=2,
-            heating_max_age_minutes=2, cooling_max_age_minutes=2,
+            temps, states, passive_average_minutes=2,
+            heating_average_minutes=2, heating_max_age_minutes=2,
+            cooling_average_minutes=2, cooling_max_age_minutes=2,
         )
         self.assertAlmostEqual(passive[1], 6.0)
         self.assertAlmostEqual(heating[3], 30.0)

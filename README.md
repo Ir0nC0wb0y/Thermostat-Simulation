@@ -59,11 +59,20 @@ py -m src.main
 
 The simulation reads general run settings and environment scenarios from `config.toml`, thermostat behavior and Smart-mode parameters from `thermostat.toml`, and house geometry from `house.toml`. Review these files before running to select the thermostat mode, setpoints, environment scenarios, house properties, and output options.
 
-By default, plots and detailed CSV logs are written beneath `output/`. If run archiving is enabled in `config.toml`, the run's plots, logs, and configuration files are also bundled into a timestamped ZIP archive.
+By default, plots and detailed CSV logs are written beneath `output/`. If run archiving is enabled in `config.toml`, the run's plots, logs, configuration files, performance summary, and run manifest are bundled into a timestamped ZIP archive. The normal console output shows scenario progress and artifact paths. To also print house geometry diagnostics in PowerShell, run:
+
+```powershell
+$env:THERMOSTAT_VERBOSE = "1"
+py -m src.main
+```
+
+For a normal run, simply use `py -m src.main`.
 
 ### Thermostat modes
 
-The available modes are configured in `[thermostat]` in `thermostat.toml`:
+The active mode is selected with `active_mode` in `[thermostat]` in
+`thermostat.toml`. Each mode has its own configuration table, allowing each
+mode to retain its own setpoints and future mode-specific settings:
 
 - `off` — no heating, cooling, or fan
 - `fan_only` — continuous fan without temperature control
@@ -72,7 +81,13 @@ The available modes are configured in `[thermostat]` in `thermostat.toml`:
 - `auto` — automatic changeover between separate heating and cooling setpoints
 - `smart` — predictive single-setpoint control
 
-Setpoints required by each mode are documented in the comments in `thermostat.toml`.
+For example, `heat` and `cool` use `setpoint_f`; `auto` uses
+`heat_setpoint_f` and `cool_setpoint_f`; and `smart` uses `setpoint_f`.
+
+Equipment timing constraints are configured under `[thermostat.equipment]`.
+`fan_on_delay` runs the fan before a requested heating/cooling call begins;
+`fan_off_delay` keeps it running after conditioning ends. Both default to zero.
+
 
 ## Passive heat-flow diagnostics
 
@@ -113,21 +128,27 @@ To resume work later, open a terminal in the project root and activate it again 
 
 The center plot uses one-minute changes in the blended thermostat temperature.
 Each change is attributed to the relay state that was active during that
-measurement interval. Passive, heating, and cooling observations are stored in
-separate time-stamped buckets. Only observations younger than that signal's
-configured maximum age contribute to its rate; inactive minutes are not added
-as zeroes. If a bucket has no observations within its age limit, the plotted
-trace has a gap (and the corresponding CSV rate cell is blank), rather than
-showing a stale value or a measured zero.
+measurement interval. Passive, heating, and cooling observations are kept in
+separate timestamped buckets. Inactive minutes are not inserted as zeroes.
 
-The three maximum observation ages are independently configurable in the
-`[smart]` section of `thermostat.toml`:
+Rate averaging windows determine which observations contribute to each
+calculated rate. Heating and cooling also have a maximum observation age, which
+controls how long observations remain retained/eligible. If no observations
+remain in the averaging window, the plotted trace has a gap (and the
+corresponding CSV rate cell is blank), rather than showing a stale value or a
+measured zero. Passive observations use their averaging window as their age
+limit.
+
+These settings live under `[thermostat.mode.smart.rates]` in
+`thermostat.toml`:
 
 ```toml
-[smart]
-passive_rate_max_age_minutes = 45
-heating_rate_max_age_minutes = 60
-cooling_rate_max_age_minutes = 60
+[thermostat.mode.smart.rates]
+passive_average_minutes = 45
+heating_average_minutes = 60
+heating_max_age_minutes = 180
+cooling_average_minutes = 60
+cooling_max_age_minutes = 180
 ```
 
 The CSV also records the blended thermostat temperature change and the relay

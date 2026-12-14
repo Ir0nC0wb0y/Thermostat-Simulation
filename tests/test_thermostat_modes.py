@@ -86,7 +86,7 @@ class WrapperTests(unittest.TestCase):
             shutil.copy2(PROJECT_ROOT / "config.toml", temp_root / "config.toml")
             shutil.copy2(PROJECT_ROOT / "thermostat.toml", temp_root / "thermostat.toml")
             config_text = (PROJECT_ROOT / "thermostat.toml").read_text()
-            config_text = config_text.replace('mode = "auto"', 'mode = "off"')
+            config_text = config_text.replace('active_mode = "auto"', 'active_mode = "off"')
             config_text = config_text.replace(
                 "set_point_hysterisis_f = 0.5",
                 "set_point_hysterisis_f = 2.0",
@@ -99,6 +99,12 @@ class WrapperTests(unittest.TestCase):
             self.assertAlmostEqual(
                 config.thermostat.switching_differential_c * 9.0 / 5.0, 2.0
             )
+            self.assertEqual(config.smart.passive_average_minutes, 45)
+            self.assertEqual(config.smart.heating_average_minutes, 60)
+            self.assertEqual(config.smart.heating_max_age_minutes, 180)
+            self.assertEqual(config.smart.cooling_average_minutes, 60)
+            self.assertEqual(config.smart.cooling_max_age_minutes, 180)
+            self.assertEqual(config.thermostat.equipment.fan_on_delay, 0)
 
 
 if __name__ == "__main__":
