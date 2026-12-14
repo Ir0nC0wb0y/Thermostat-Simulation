@@ -102,6 +102,9 @@ def execute_simulation_suite(
         name: [] for name in house.zone_temps
     }
     monitored_average = []
+    monitored_passive_rates = []
+    monitored_heating_rates = []
+    monitored_cooling_rates = []
     monitored_outdoor_temp = []
     monitored_solar_load = []
     monitored_relay_actions = []
@@ -146,24 +149,22 @@ def execute_simulation_suite(
             monitored_zones[name].append(temperature)
 
         monitored_average.append(calculated_avg)
+        rates = thermostat.temperature_rates
+        monitored_passive_rates.append(
+            rates.passive_f_per_hour if rates.passive_f_per_hour is not None else np.nan
+        )
+        monitored_heating_rates.append(
+            rates.heating_f_per_hour if rates.heating_f_per_hour is not None else np.nan
+        )
+        monitored_cooling_rates.append(
+            rates.cooling_f_per_hour if rates.cooling_f_per_hour is not None else np.nan
+        )
         monitored_outdoor_temp.append(current_env["outdoor_temp"])
         monitored_solar_load.append(house.last_solar_gains_w)
         monitored_relay_actions.append(relay_cmd)
         monitored_requested_actions.append(requested_cmd)
         monitored_equipment_reasons.append(thermostat.equipment.last_reason)
 
-
-    monitored_passive_rates, monitored_heating_rates, monitored_cooling_rates = (
-        calculate_temperature_rate_signals(
-            monitored_average,
-            monitored_relay_actions,
-            passive_average_minutes=simulation_config.smart.passive_average_minutes,
-            heating_average_minutes=simulation_config.smart.heating_average_minutes,
-            heating_max_age_minutes=simulation_config.smart.heating_max_age_minutes,
-            cooling_average_minutes=simulation_config.smart.cooling_average_minutes,
-            cooling_max_age_minutes=simulation_config.smart.cooling_max_age_minutes,
-        )
-    )
 
     # Time-shifted simulation timeline (-12h to +36h); each sample represents
     # the minute beginning at that timestamp.
@@ -280,16 +281,16 @@ def execute_simulation_suite(
 
     ax2.plot(
         time_hours, monitored_passive_rates,
-        label=f"Passive Temperature Rate (avg {simulation_config.smart.passive_average_minutes} min)", color="#1abc9c", linewidth=1.8,
+        label=f"Passive Temperature Rate (avg {simulation_config.measurements.passive_average_minutes} min)", color="#1abc9c", linewidth=1.8,
     )
     ax2.plot(
         time_hours, monitored_heating_rates,
-        label=f"Active Heating Rate (avg {simulation_config.smart.heating_average_minutes} min; max age {simulation_config.smart.heating_max_age_minutes} min)",
+        label=f"Active Heating Rate (avg {simulation_config.measurements.heating_average_minutes} min; max age {simulation_config.measurements.heating_max_age_minutes} min)",
         color="#e74c3c", linewidth=1.6,
     )
     ax2.plot(
         time_hours, monitored_cooling_rates,
-        label=f"Active Cooling Rate (avg {simulation_config.smart.cooling_average_minutes} min; max age {simulation_config.smart.cooling_max_age_minutes} min)",
+        label=f"Active Cooling Rate (avg {simulation_config.measurements.cooling_average_minutes} min; max age {simulation_config.measurements.cooling_max_age_minutes} min)",
         color="#3498db", linewidth=1.6,
     )
     ax2.axhline(y=0.0, color="#7f8c8d", linestyle="-", linewidth=1)

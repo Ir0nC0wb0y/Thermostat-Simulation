@@ -177,28 +177,44 @@ def calculate_performance_metrics(
     temperatures = thermostat_temperatures[TARGET_START_MINUTE:TARGET_END_MINUTE]
     if len(states) != 1440 or len(temperatures) != 1440:
         raise ValueError("A full 48-hour simulation is required for T0 to T+24h metrics.")
+    if len(actual_states) <= TARGET_END_MINUTE:
+        raise ValueError("Relay states must include the minute immediately after the reporting window.")
 
     active_minutes = sum(state in (-1, 1) for state in states)
     fan_minutes = sum(state == 2 for state in states)
+
+    # Call-duration statistics should describe complete calls, not fragments
+    # clipped by the reporting window. Conditioning time above still includes
+    # every active minute inside T0..T+24h.
     calls: list[int] = []
-    current_state = 0
-    duration = 0
-    for state in states:
+    call_start: int | None = None
+    call_state: int | None = None
+
+    def finish_call(end_offset: int) -> None:
+        nonlocal call_start, call_state
+        if call_start is None:
+            return
+        started_before_window = (
+            call_start == 0 and actual_states[TARGET_START_MINUTE - 1] in (-1, 1)
+        )
+        continues_after_window = (
+            end_offset == len(states)
+            and actual_states[TARGET_END_MINUTE] in (-1, 1)
+        )
+        if not started_before_window and not continues_after_window:
+            calls.append(end_offset - call_start)
+        call_start = None
+        call_state = None
+
+    for offset, state in enumerate(states):
         if state in (-1, 1):
-            if state != current_state:
-                if duration:
-                    calls.append(duration)
-                current_state = state
-                duration = 1
-            else:
-                duration += 1
+            if state != call_state:
+                finish_call(offset)
+                call_start = offset
+                call_state = state
         else:
-            if duration:
-                calls.append(duration)
-            current_state = 0
-            duration = 0
-    if duration:
-        calls.append(duration)
+            finish_call(offset)
+    finish_call(len(states))
 
     count = len(calls)
     return {

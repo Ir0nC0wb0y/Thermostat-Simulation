@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from .thermostat_equipment import ThermostatEquipment
+from .thermostat_measurements import TemperatureRateEstimator
 
 
 class Thermostat:
@@ -20,13 +21,21 @@ class Thermostat:
         cool_setpoint_f: float | None = None,
         smart_setpoint_f: float | None = None,
         equipment_config=None,
+        measurement_config=None,
     ):
         self.mode = mode.lower()
+        self.measurements = TemperatureRateEstimator(
+            passive_average_minutes=getattr(measurement_config, "passive_average_minutes", 45),
+            heating_average_minutes=getattr(measurement_config, "heating_average_minutes", 60),
+            heating_max_age_minutes=getattr(measurement_config, "heating_max_age_minutes", 180),
+            cooling_average_minutes=getattr(measurement_config, "cooling_average_minutes", 60),
+            cooling_max_age_minutes=getattr(measurement_config, "cooling_max_age_minutes", 180),
+        )
+        self.temperature_rates = self.measurements.rates
         self.sensor_weights = dict(sensor_weights)
         if not self.sensor_weights or any(weight <= 0 for weight in self.sensor_weights.values()):
             raise ValueError("At least one positive thermostat sensor weight is required.")
 
-        equipment_config = equipment_config
         self.equipment = ThermostatEquipment(
             min_active_time=getattr(equipment_config, "min_active_time", 0),
             min_inactive_time=getattr(equipment_config, "min_inactive_time", 0),
@@ -81,7 +90,13 @@ class Thermostat:
     def process_control_loop(self, current_minute: int, zone_readings: dict[str, float], forecast_12h):
         """Return (actual relay, trend °F/min, blended °F, requested relay)."""
         blended_temperature = self._blend_sensors(zone_readings)
-        passive_rate = 0.0
+        # The latest temperature change belongs to the relay state that was
+        # active during the preceding interval (self.actual_state).
+        self.temperature_rates = self.measurements.update(
+            current_minute, blended_temperature, self.actual_state
+        )
+        passive_rate = self.temperature_rates.passive_f_per_hour
+        passive_rate_per_minute = (passive_rate / 60.0) if passive_rate is not None else 0.0
 
         if self.mode == "off":
             requested = 0
@@ -91,6 +106,7 @@ class Thermostat:
             requested, passive_rate, _ = self.controller.process_control_loop(
                 current_minute, zone_readings, forecast_12h
             )
+            passive_rate_per_minute = passive_rate
         else:
             requested = self.controller.process_control_loop(blended_temperature)
 
@@ -103,4 +119,4 @@ class Thermostat:
         if self.mode == "auto":
             self.controller.sync_with_equipment(self.actual_state)
 
-        return self.actual_state, passive_rate, blended_temperature, requested
+        return self.actual_state, passive_rate_per_minute, blended_temperature, requested

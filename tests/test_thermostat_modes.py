@@ -99,11 +99,11 @@ class WrapperTests(unittest.TestCase):
             self.assertAlmostEqual(
                 config.thermostat.switching_differential_c * 9.0 / 5.0, 2.0
             )
-            self.assertEqual(config.smart.passive_average_minutes, 45)
-            self.assertEqual(config.smart.heating_average_minutes, 60)
-            self.assertEqual(config.smart.heating_max_age_minutes, 180)
-            self.assertEqual(config.smart.cooling_average_minutes, 60)
-            self.assertEqual(config.smart.cooling_max_age_minutes, 180)
+            self.assertEqual(config.measurements.passive_average_minutes, 45)
+            self.assertEqual(config.measurements.heating_average_minutes, 60)
+            self.assertEqual(config.measurements.heating_max_age_minutes, 180)
+            self.assertEqual(config.measurements.cooling_average_minutes, 60)
+            self.assertEqual(config.measurements.cooling_max_age_minutes, 180)
             self.assertEqual(config.thermostat.equipment.fan_on_delay, 0)
 
 

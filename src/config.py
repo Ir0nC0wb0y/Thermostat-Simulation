@@ -27,7 +27,7 @@ class PlottingConfig:
 
 
 @dataclass
-class SmartConfig:
+class MeasurementRatesConfig:
     passive_average_minutes: int
     heating_average_minutes: int
     heating_max_age_minutes: int
@@ -162,7 +162,7 @@ class SimulationConfig:
     logging: LoggingConfig
     archiving: ArchivingConfig
     thermostat: ThermostatConfig
-    smart: SmartConfig
+    measurements: MeasurementRatesConfig
     house: HouseConfig
     environment: dict[str, Any]
     project_root: Path
@@ -402,14 +402,13 @@ def _load_archiving(config_data: dict) -> ArchivingConfig:
 
 
 # ===========================================================================
-# Smart thermostat algorithm configuration
+# Mode-independent thermostat measurement configuration
 # ===========================================================================
 
-def _load_smart(config_data: dict) -> SmartConfig:
+def _load_measurements(config_data: dict) -> MeasurementRatesConfig:
     thermostat = _get_table(config_data, "thermostat", "thermostat")
-    modes = _get_table(thermostat, "mode", "thermostat")
-    smart = _get_table(modes, "smart", "thermostat.mode")
-    rates = _get_table(smart, "rates", "thermostat.mode.smart")
+    measurements = _get_table(thermostat, "measurements", "thermostat")
+    rates = _get_table(measurements, "rates", "thermostat.measurements")
     values = {
         "passive_average_minutes": rates.get("passive_average_minutes", 45),
         "heating_average_minutes": rates.get("heating_average_minutes", 60),
@@ -419,13 +418,13 @@ def _load_smart(config_data: dict) -> SmartConfig:
     }
     for option, value in values.items():
         if isinstance(value, bool) or not isinstance(value, int) or value < 1:
-            raise ConfigError(f"thermostat.mode.smart.rates.{option} must be a positive integer.")
+            raise ConfigError(f"thermostat.measurements.rates.{option} must be a positive integer.")
     for signal in ("heating", "cooling"):
         if values[f"{signal}_average_minutes"] > values[f"{signal}_max_age_minutes"]:
             raise ConfigError(
                 f"{signal}_average_minutes cannot exceed {signal}_max_age_minutes."
             )
-    return SmartConfig(**values)
+    return MeasurementRatesConfig(**values)
 
 
 # ===========================================================================
@@ -1124,7 +1123,7 @@ def load_config(
     thermostat = _load_thermostat(
         thermostat_data,
     )
-    smart = _load_smart(thermostat_data)
+    measurements = _load_measurements(thermostat_data)
 
     house = _load_house(
         house_data,
@@ -1150,7 +1149,7 @@ def load_config(
         logging=logging,
         archiving=archiving,
         thermostat=thermostat,
-        smart=smart,
+        measurements=measurements,
         house=house,
         environment=environment,
         project_root=root,

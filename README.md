@@ -57,7 +57,7 @@ Run commands from the project root with the virtual environment activated:
 py -m src.main
 ```
 
-The simulation reads general run settings and environment scenarios from `config.toml`, thermostat behavior and Smart-mode parameters from `thermostat.toml`, and house geometry from `house.toml`. Review these files before running to select the thermostat mode, setpoints, environment scenarios, house properties, and output options.
+The simulation reads general run settings and environment scenarios from `config.toml`, thermostat behavior and measurement settings from `thermostat.toml`, and house geometry from `house.toml`. Review these files before running to select the thermostat mode, setpoints, environment scenarios, house properties, and output options.
 
 By default, plots and detailed CSV logs are written beneath `output/`. If run archiving is enabled in `config.toml`, the run's plots, logs, configuration files, performance summary, and run manifest are bundled into a timestamped ZIP archive. The normal console output shows scenario progress and artifact paths. To also print house geometry diagnostics in PowerShell, run:
 
@@ -139,11 +139,11 @@ corresponding CSV rate cell is blank), rather than showing a stale value or a
 measured zero. Passive observations use their averaging window as their age
 limit.
 
-These settings live under `[thermostat.mode.smart.rates]` in
-`thermostat.toml`:
+These mode-independent measurement settings live under
+`[thermostat.measurements.rates]` in `thermostat.toml`:
 
 ```toml
-[thermostat.mode.smart.rates]
+[thermostat.measurements.rates]
 passive_average_minutes = 45
 heating_average_minutes = 60
 heating_max_age_minutes = 180
@@ -151,6 +151,6 @@ cooling_average_minutes = 60
 cooling_max_age_minutes = 180
 ```
 
-The CSV also records the blended thermostat temperature change and the relay
+The estimator runs in every thermostat mode. Its current values are exposed on the thermostat as `thermostat.temperature_rates` (`passive_f_per_hour`, `heating_f_per_hour`, and `cooling_f_per_hour`), so plotting, logging, and control algorithms consume the same measurements. Smart mode can consume these measurements through the same interface when its control logic is next updated; its existing control calculation is intentionally unchanged in this refactor.\n\nThe CSV also records the blended thermostat temperature change and the relay
 state associated with that interval, so the measured rate history can be
 reconstructed and audited.

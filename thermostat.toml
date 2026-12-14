@@ -24,7 +24,9 @@ cool_setpoint_f = 74.0
 [thermostat.mode.smart]
 setpoint_f = 72.0
 
-[thermostat.mode.smart.rates]
+[thermostat.measurements.rates]
+# These measurements are calculated in every thermostat mode and are shared
+# by plots, logs, diagnostics, and any control algorithm that needs them.
 # Passive observations contribute only while inside the averaging window.
 passive_average_minutes = 45
 

@@ -36,6 +36,23 @@ class DiagnosticsTests(unittest.TestCase):
         self.assertEqual(metrics["minimum_call_minutes"], 5)
         self.assertEqual(metrics["temperature_range_f"], 5.0)
 
+    def test_call_duration_metrics_exclude_calls_clipped_by_window_boundaries(self):
+        states = [0] * 2880
+        temps = [70.0] * 2880
+        # This call began before T0 and continues into the reporting window.
+        states[719:723] = [1] * 4
+        # A complete call fully contained within T0..T+24h.
+        states[800:805] = [1] * 5
+        # This call begins inside the window and continues beyond T+24h.
+        states[2158:2163] = [-1] * 5
+
+        metrics = calculate_performance_metrics(states, temps)
+        self.assertEqual(metrics["active_minutes"], 10)
+        self.assertEqual(metrics["conditioning_calls"], 1)
+        self.assertEqual(metrics["average_call_minutes"], 5)
+        self.assertEqual(metrics["minimum_call_minutes"], 5)
+        self.assertAlmostEqual(metrics["cycles_per_hour"], 1 / 24)
+
     def test_log_contains_room_weather_control_and_equipment_data(self):
         with tempfile.TemporaryDirectory() as directory:
             path = write_scenario_log(
