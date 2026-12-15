@@ -14,11 +14,12 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from src.thermostat import Thermostat
+from src.thermostat import Thermostat, ThermostatSafetyStop
 from src.thermostat_heat import HeatMode
 from src.thermostat_cool import CoolMode
 from src.thermostat_auto import AutoMode
 from src.config import load_config
+from src.thermostat_control import Decision, EquipmentAction
 
 
 class HeatModeTests(unittest.TestCase):
@@ -64,7 +65,7 @@ class WrapperTests(unittest.TestCase):
 
     def test_off_never_activates_relays(self):
         mode = Thermostat("off", self.weights)
-        self.assertIsNone(mode.controller)
+        self.assertIs(mode.controller, mode.controllers["off"])
         for _ in range(3):
             self.assertEqual(mode.process_control_loop(_, self.readings, [0] * 200)[0], 0)
 
@@ -78,6 +79,47 @@ class WrapperTests(unittest.TestCase):
         self.assertAlmostEqual(average, (70.0 + 68.0 * 0.6) / 1.6)
         self.assertEqual(relay, 0)
         self.assertEqual(passive_rate, 0.0)
+
+    def test_conventional_controller_uses_common_decision_interface(self):
+        mode = Thermostat("heat", self.weights, 0.5, heat_setpoint_f=69.0)
+        actual, _, blended, requested = mode.process_control_loop(0, self.readings, None)
+        self.assertEqual(actual, 0)
+        self.assertEqual(requested, int(EquipmentAction.OFF))
+        self.assertAlmostEqual(blended, (70.0 + 68.0 * 0.6) / 1.6)
+        self.assertIsInstance(mode.last_decision, Decision)
+        self.assertEqual(mode.last_decision.reason, "heating_satisfied")
+        self.assertIsNotNone(mode.last_context)
+
+    def test_missing_critical_blended_temperature_triggers_estop(self):
+        mode = Thermostat("heat", self.weights, 0.5, heat_setpoint_f=69.0)
+        with self.assertRaises(ThermostatSafetyStop):
+            mode.process_control_loop(0, {"living_room": 70.0}, None)
+        self.assertTrue(mode.equipment.estop_latched)
+        self.assertEqual(mode.equipment.actual_state, 0)
+        self.assertIn("Critical measurement unavailable", mode.equipment.estop_reason)
+
+    def test_nonfinite_critical_temperature_triggers_estop(self):
+        mode = Thermostat("heat", self.weights, 0.5, heat_setpoint_f=69.0)
+        with self.assertRaises(ThermostatSafetyStop):
+            mode.process_control_loop(0, {"living_room": float("nan"), "bedroom_1": 68.0}, None)
+        self.assertTrue(mode.equipment.estop_latched)
+
+    def test_decision_algorithm_exception_triggers_estop(self):
+        mode = Thermostat("heat", self.weights, 0.5, heat_setpoint_f=69.0)
+        def fail(_context):
+            raise RuntimeError("test controller failure")
+        mode.controller.evaluate = fail
+        with self.assertRaises(ThermostatSafetyStop):
+            mode.process_control_loop(0, self.readings, None)
+        self.assertTrue(mode.equipment.estop_latched)
+        self.assertEqual(mode.actual_state, 0)
+        self.assertIn("test controller failure", mode.equipment.estop_reason)
+
+    def test_missing_forecast_is_not_a_critical_failure(self):
+        mode = Thermostat("heat", self.weights, 0.5, heat_setpoint_f=69.0)
+        mode.process_control_loop(0, self.readings, None)
+        self.assertFalse(mode.equipment.estop_latched)
+        self.assertIsNone(mode.last_context.forecast)
 
     def test_config_loads_off_and_differential(self):
         with tempfile.TemporaryDirectory() as temp_dir:

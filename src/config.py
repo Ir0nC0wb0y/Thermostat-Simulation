@@ -28,6 +28,7 @@ class PlottingConfig:
 
 @dataclass
 class MeasurementRatesConfig:
+    acquisition_interval_minutes: int
     passive_average_minutes: int
     heating_average_minutes: int
     heating_max_age_minutes: int
@@ -160,9 +161,10 @@ class HouseConfig:
 class EnvironmentScenarioConfig:
     date: str
     solar_weather_factor: float
-    outdoor_temp_mean_f: float
-    outdoor_temp_amplitude_f: float
-    outdoor_temp_peak_hour: float
+    minimum_temperature_f: float
+    minimum_temperature_hour: float
+    maximum_temperature_f: float
+    maximum_temperature_hour: float
     solar_peak_w_m2: float
     solar_start_hour: float
     solar_end_hour: float
@@ -172,9 +174,27 @@ class EnvironmentScenarioConfig:
 
 
 @dataclass
+class ForecastConfig:
+    temperature_mean_offset_max_f: float
+    temperature_magnitude_error_max_fraction: float
+    temperature_peak_timing_error_max_hours: float
+    solar_magnitude_error_max_fraction: float
+    uncertainty_growth_max_fraction: float
+    cloud_cover_error_max_fraction: float
+    current_conditions_interval_minutes: int
+    forecast_update_interval_hours: int
+    random_seed: int
+    temperature_bias_f: float
+    temperature_noise_std_f: float
+    solar_bias_fraction: float
+    solar_noise_std_fraction: float
+
+
+@dataclass
 class EnvironmentConfig:
     duration_hours: float
     scenarios: dict[str, EnvironmentScenarioConfig]
+    forecast: ForecastConfig
 
 
 @dataclass
@@ -431,6 +451,7 @@ def _load_measurements(config_data: dict) -> MeasurementRatesConfig:
     measurements = _get_table(thermostat, "measurements", "thermostat")
     rates = _get_table(measurements, "rates", "thermostat.measurements")
     values = {
+        "acquisition_interval_minutes": measurements.get("acquisition_interval_minutes", 1),
         "passive_average_minutes": rates.get("passive_average_minutes", 45),
         "heating_average_minutes": rates.get("heating_average_minutes", 60),
         "heating_max_age_minutes": rates.get("heating_max_age_minutes", 180),
@@ -439,7 +460,7 @@ def _load_measurements(config_data: dict) -> MeasurementRatesConfig:
     }
     for option, value in values.items():
         if isinstance(value, bool) or not isinstance(value, int) or value < 1:
-            raise ConfigError(f"thermostat.measurements.rates.{option} must be a positive integer.")
+            raise ConfigError(f"thermostat.measurements.{option} must be a positive integer.")
     for signal in ("heating", "cooling"):
         if values[f"{signal}_average_minutes"] > values[f"{signal}_max_age_minutes"]:
             raise ConfigError(
@@ -1071,9 +1092,39 @@ def _load_environment(environment_data: dict) -> EnvironmentConfig:
         _required(section, "duration_hours", "environment"),
         "environment.duration_hours",
     )
+
+    forecast_data = _get_table(section, "forecast", "environment.forecast")
+    current_interval = forecast_data.get("current_conditions_interval_minutes", 30)
+    if isinstance(current_interval, bool) or current_interval not in (15, 30, 60):
+        raise ConfigError("environment.forecast.current_conditions_interval_minutes must be 15, 30, or 60.")
+    update_hours = forecast_data.get("forecast_update_interval_hours", 3)
+    if isinstance(update_hours, bool) or not isinstance(update_hours, int) or not 1 <= update_hours <= 24:
+        raise ConfigError("environment.forecast.forecast_update_interval_hours must be an integer from 1 to 24.")
+    seed = forecast_data.get("random_seed", 240615)
+    if isinstance(seed, bool) or not isinstance(seed, int):
+        raise ConfigError("environment.forecast.random_seed must be an integer.")
+
+    sensor_data = _get_table(section, "current_conditions_sensor", "environment.current_conditions_sensor")
+    forecast = ForecastConfig(
+        temperature_mean_offset_max_f=_nonnegative(forecast_data.get("temperature_mean_offset_max_f", 3.0), "environment.forecast.temperature_mean_offset_max_f"),
+        temperature_magnitude_error_max_fraction=_nonnegative(forecast_data.get("temperature_magnitude_error_max_fraction", 0.15), "environment.forecast.temperature_magnitude_error_max_fraction"),
+        temperature_peak_timing_error_max_hours=_nonnegative(forecast_data.get("temperature_peak_timing_error_max_hours", 1.5), "environment.forecast.temperature_peak_timing_error_max_hours"),
+        solar_magnitude_error_max_fraction=_nonnegative(forecast_data.get("solar_magnitude_error_max_fraction", 0.25), "environment.forecast.solar_magnitude_error_max_fraction"),
+        uncertainty_growth_max_fraction=_nonnegative(forecast_data.get("uncertainty_growth_max_fraction", 0.50), "environment.forecast.uncertainty_growth_max_fraction"),
+        cloud_cover_error_max_fraction=_nonnegative(forecast_data.get("cloud_cover_error_max_fraction", 0.20), "environment.forecast.cloud_cover_error_max_fraction"),
+        current_conditions_interval_minutes=current_interval,
+        forecast_update_interval_hours=update_hours,
+        random_seed=seed,
+        temperature_bias_f=_number(sensor_data.get("temperature_bias_f", 0.0), "environment.current_conditions_sensor.temperature_bias_f"),
+        temperature_noise_std_f=_nonnegative(sensor_data.get("temperature_noise_std_f", 0.15), "environment.current_conditions_sensor.temperature_noise_std_f"),
+        solar_bias_fraction=_number(sensor_data.get("solar_bias_fraction", 0.0), "environment.current_conditions_sensor.solar_bias_fraction"),
+        solar_noise_std_fraction=_nonnegative(sensor_data.get("solar_noise_std_fraction", 0.02), "environment.current_conditions_sensor.solar_noise_std_fraction"),
+    )
+    if forecast.temperature_magnitude_error_max_fraction > 1.0 or forecast.solar_magnitude_error_max_fraction > 1.0 or forecast.cloud_cover_error_max_fraction > 1.0:
+        raise ConfigError("Forecast fractional error bounds cannot exceed 1.0.")
+
     scenarios_data = _get_table(section, "scenarios", "environment")
     scenarios: dict[str, EnvironmentScenarioConfig] = {}
-
     for name, raw in scenarios_data.items():
         if not isinstance(raw, dict):
             raise ConfigError(f"environment.scenarios.{name} must be a TOML table.")
@@ -1083,18 +1134,26 @@ def _load_environment(environment_data: dict) -> EnvironmentConfig:
             raise ConfigError(f"{location}.solar_weather_factor must be between 0 and 1.")
         start_hour = _number(_required(raw, "solar_start_hour", location), f"{location}.solar_start_hour")
         end_hour = _number(_required(raw, "solar_end_hour", location), f"{location}.solar_end_hour")
-        peak_hour = _number(_required(raw, "outdoor_temp_peak_hour", location), f"{location}.outdoor_temp_peak_hour")
-        for label, value in (("solar_start_hour", start_hour), ("solar_end_hour", end_hour), ("outdoor_temp_peak_hour", peak_hour)):
+        min_hour = _number(_required(raw, "minimum_temperature_hour", location), f"{location}.minimum_temperature_hour")
+        max_hour = _number(_required(raw, "maximum_temperature_hour", location), f"{location}.maximum_temperature_hour")
+        for label, value in (("solar_start_hour", start_hour), ("solar_end_hour", end_hour), ("minimum_temperature_hour", min_hour), ("maximum_temperature_hour", max_hour)):
             if not 0.0 <= value < 24.0:
                 raise ConfigError(f"{location}.{label} must be between 0 and 24 hours.")
         if end_hour <= start_hour:
             raise ConfigError(f"{location}.solar_end_hour must be later than solar_start_hour.")
+        minimum = _number(_required(raw, "minimum_temperature_f", location), f"{location}.minimum_temperature_f")
+        maximum = _number(_required(raw, "maximum_temperature_f", location), f"{location}.maximum_temperature_f")
+        if maximum <= minimum:
+            raise ConfigError(f"{location}.maximum_temperature_f must exceed minimum_temperature_f.")
+        if abs((max_hour - min_hour) % 24.0) < 1e-9:
+            raise ConfigError(f"{location} minimum and maximum temperature hours cannot be identical.")
         scenarios[name] = EnvironmentScenarioConfig(
             date=_string(_required(raw, "date", location), f"{location}.date"),
             solar_weather_factor=solar_factor,
-            outdoor_temp_mean_f=_number(_required(raw, "outdoor_temp_mean_f", location), f"{location}.outdoor_temp_mean_f"),
-            outdoor_temp_amplitude_f=_nonnegative(_required(raw, "outdoor_temp_amplitude_f", location), f"{location}.outdoor_temp_amplitude_f"),
-            outdoor_temp_peak_hour=peak_hour,
+            minimum_temperature_f=minimum,
+            minimum_temperature_hour=min_hour,
+            maximum_temperature_f=maximum,
+            maximum_temperature_hour=max_hour,
             solar_peak_w_m2=_nonnegative(_required(raw, "solar_peak_w_m2", location), f"{location}.solar_peak_w_m2"),
             solar_start_hour=start_hour,
             solar_end_hour=end_hour,
@@ -1102,10 +1161,9 @@ def _load_environment(environment_data: dict) -> EnvironmentConfig:
             title=_string(_required(raw, "title", location), f"{location}.title"),
             plot_filename=_string(_required(raw, "plot_filename", location), f"{location}.plot_filename"),
         )
-
     if not scenarios:
         raise ConfigError("environment.scenarios must contain at least one scenario.")
-    return EnvironmentConfig(duration_hours=duration_hours, scenarios=scenarios)
+    return EnvironmentConfig(duration_hours=duration_hours, scenarios=scenarios, forecast=forecast)
 
 
 # ===========================================================================

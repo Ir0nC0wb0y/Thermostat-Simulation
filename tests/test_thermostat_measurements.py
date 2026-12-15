@@ -1,6 +1,7 @@
 """Tests for the mode-independent thermostat measurement layer."""
 
 import unittest
+import pytest
 
 from src.thermostat_measurements import TemperatureRateEstimator
 
@@ -50,3 +51,45 @@ class TemperatureRateEstimatorTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_ideal_sensor_provider_exposes_only_configured_sensors():
+    from src.thermostat_sensors import IdealSensorProvider
+
+    provider = IdealSensorProvider(("living_room", "bedroom_1"))
+    readings = provider.read(
+        {"living_room": 71.0, "bedroom_1": 69.0, "attic": 95.0}, 12
+    )
+    assert [reading.sensor_id for reading in readings] == ["living_room", "bedroom_1"]
+    assert all(reading.observed_minute == 12 for reading in readings)
+    assert [reading.temperature_f for reading in readings] == [71.0, 69.0]
+
+
+def test_measurement_system_blends_sensor_readings_and_estimates_rates():
+    from src.thermostat_sensors import IdealSensorProvider
+    from src.thermostat_measurements import MeasurementSystem, TemperatureRateEstimator
+
+    provider = IdealSensorProvider(("living_room", "bedroom_1"))
+    system = MeasurementSystem(
+        provider,
+        {"living_room": 1.0, "bedroom_1": 1.0},
+        TemperatureRateEstimator(),
+    )
+    first = system.acquire({"living_room": 70.0, "bedroom_1": 72.0}, 0, 0)
+    second = system.acquire({"living_room": 71.0, "bedroom_1": 73.0}, 1, 0)
+    assert first.combined_temp == 71.0
+    assert second.combined_temp == 72.0
+    assert second.rate_passive == 60.0
+
+
+def test_measurement_system_rejects_unconfigured_sensor_weight():
+    from src.thermostat_sensors import IdealSensorProvider
+    from src.thermostat_measurements import MeasurementSystem, TemperatureRateEstimator
+
+    provider = IdealSensorProvider(("living_room",))
+    with pytest.raises(ValueError, match="exactly match"):
+        MeasurementSystem(
+            provider,
+            {"living_room": 1.0, "attic": 0.5},
+            TemperatureRateEstimator(),
+        )

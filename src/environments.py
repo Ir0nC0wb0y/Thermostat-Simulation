@@ -1,17 +1,34 @@
-"""Deterministic actual-weather scenarios for the house simulation.
-
-Forecast generation deliberately does not live here. Environments describe
-what actually happens; an external forecast provider will independently
-estimate those conditions for the thermostat.
-"""
+"""Deterministic actual-weather scenarios for the house simulation."""
 
 import numpy as np
-
 from .config import EnvironmentScenarioConfig
 
 
+def _daily_temperature(hour: float | np.ndarray, config: EnvironmentScenarioConfig):
+    """Smooth daily curve with explicitly configured minimum and maximum times."""
+    h = np.asarray(hour, dtype=float) % 24.0
+    min_hour = config.minimum_temperature_hour
+    max_hour = config.maximum_temperature_hour
+    rise_duration = (max_hour - min_hour) % 24.0
+    phase = (h - min_hour) % 24.0
+    fall_duration = 24.0 - rise_duration
+    low, high = config.minimum_temperature_f, config.maximum_temperature_f
+    rising = low + (high - low) * 0.5 * (1.0 - np.cos(np.pi * phase / rise_duration))
+    falling_phase = phase - rise_duration
+    falling = high - (high - low) * 0.5 * (1.0 - np.cos(np.pi * falling_phase / fall_duration))
+    return np.where(phase <= rise_duration, rising, falling)
+
+
+def _daily_solar(hour: float | np.ndarray, peak: float, start: float, end: float):
+    h = np.asarray(hour, dtype=float) % 24.0
+    result = np.zeros_like(h, dtype=float)
+    daylight = (h > start) & (h < end)
+    result[daylight] = peak * np.sin(np.pi * (h[daylight] - start) / (end - start))
+    return result
+
+
 class Environment:
-    """Generate actual outdoor temperature and solar scenario conditions."""
+    """Generate actual outdoor temperature and solar conditions."""
 
     def __init__(self, config: EnvironmentScenarioConfig, duration_hours: float):
         self.config = config
@@ -19,20 +36,10 @@ class Environment:
         self.solar_weather_factor = float(config.solar_weather_factor)
         self.total_minutes = int(round(duration_hours * 60.0))
         self.time_axis = np.arange(self.total_minutes)
-
-        peak_minute = config.outdoor_temp_peak_hour * 60.0
-        self.outdoor_temps = config.outdoor_temp_mean_f + config.outdoor_temp_amplitude_f * np.cos(
-            2.0 * np.pi * (self.time_axis - peak_minute) / 1440.0
-        )
-
-        self.solar_radiation = np.zeros(self.total_minutes, dtype=float)
-        daylight_start = config.solar_start_hour * 60.0
-        daylight_end = config.solar_end_hour * 60.0
-        daylight_duration = daylight_end - daylight_start
-        minute_of_day = self.time_axis % 1440
-        daylight = (minute_of_day > daylight_start) & (minute_of_day < daylight_end)
-        self.solar_radiation[daylight] = config.solar_peak_w_m2 * np.sin(
-            np.pi * (minute_of_day[daylight] - daylight_start) / daylight_duration
+        hours = self.time_axis / 60.0
+        self.outdoor_temps = _daily_temperature(hours, config)
+        self.solar_radiation = _daily_solar(
+            hours, config.solar_peak_w_m2, config.solar_start_hour, config.solar_end_hour
         )
 
     def get_conditions(self, minute: int) -> dict:

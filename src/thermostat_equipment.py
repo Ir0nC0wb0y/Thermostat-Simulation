@@ -5,6 +5,8 @@ from __future__ import annotations
 from collections import deque
 import math
 
+from .thermostat_control import EquipmentAction, EquipmentStatus
+
 
 class ThermostatEquipment:
     """Translate requested relay states into equipment-permitted states.
@@ -66,6 +68,9 @@ class ThermostatEquipment:
         self.cycle_starts: deque[float] = deque()
         self.last_minute: float | None = None
         self.last_reason = "initializing"
+        self.estop_latched = False
+        self.estop_reason: str | None = None
+        self.estop_minute: float | None = None
 
         self._fan_block_remaining = 0.0
         self._next_fan_block_at = 0.0
@@ -124,30 +129,80 @@ class ThermostatEquipment:
             return False
         return True
 
-    def apply(self, requested_state: int, current_minute: float, mode: str) -> int:
-        """Return the actual relay state for this minute."""
+    def get_status(self, current_minute: float) -> EquipmentStatus:
+        """Return a read-only snapshot of current state and remaining restrictions."""
+        now = float(current_minute)
+        if self.actual_state in (-1, 1):
+            state_started = self.active_started_at if self.active_started_at is not None else now
+            elapsed = max(0.0, now - state_started)
+            minimum_runtime_remaining = max(0.0, self.min_active_time - elapsed)
+            minimum_off_remaining = 0.0
+        else:
+            state_started = self.inactive_since
+            elapsed = max(0.0, now - state_started)
+            minimum_runtime_remaining = 0.0
+            minimum_off_remaining = (
+                max(0.0, self.min_inactive_time - elapsed)
+                if self.last_active_ended_at is not None else 0.0
+            )
+
+        changeover_remaining = 0.0
+        if self.last_active_ended_at is not None:
+            changeover_elapsed = max(0.0, now - self.last_active_ended_at)
+            changeover_remaining = max(
+                0.0, self.min_heat_cool_changeover_time - changeover_elapsed
+            )
+
+        while self.cycle_starts and now - self.cycle_starts[0] >= 60:
+            self.cycle_starts.popleft()
+        cycles_remaining = (
+            max(0, self.max_cycles_per_hour - len(self.cycle_starts))
+            if self.max_cycles_per_hour > 0 else 2**31 - 1
+        )
+        return EquipmentStatus(
+            current_state=EquipmentAction(self.actual_state),
+            elapsed_time_minutes=elapsed,
+            minimum_runtime_remaining_minutes=minimum_runtime_remaining,
+            minimum_off_time_remaining_minutes=minimum_off_remaining,
+            changeover_remaining_minutes=changeover_remaining,
+            cycles_remaining=cycles_remaining,
+        )
+
+    def estop(self, reason: str, current_minute: float) -> None:
+        """Latch an emergency stop and immediately de-energize all simulated outputs.
+
+        ESTOP intentionally bypasses every ordinary runtime, changeover, fan,
+        and cycling restriction. It cannot be reset during this equipment
+        manager's lifetime.
+        """
+        if not reason or not str(reason).strip():
+            raise ValueError("ESTOP requires a non-empty reason.")
+        if self.estop_latched:
+            return
+        self.estop_latched = True
+        self.estop_reason = str(reason)
+        self.estop_minute = float(current_minute)
+        self.actual_state = int(EquipmentAction.OFF)
+        self.active_started_at = None
+        self.pending_active_state = None
+        self.pending_active_started_at = None
+        self._fan_block_remaining = 0.0
+        self.last_reason = f"ESTOP: {self.estop_reason}"
+        self.last_minute = float(current_minute)
+        self._record_fan(False)
+
+    def apply(self, requested_state: int, current_minute: float) -> int:
+        """Apply one requested action and return the resulting equipment state."""
+        if self.estop_latched:
+            self.actual_state = int(EquipmentAction.OFF)
+            self.last_reason = f"ESTOP latched: {self.estop_reason}"
+            return self.actual_state
         if requested_state not in (-1, 0, 1, 2):
             raise ValueError("requested_state must be -1, 0, 1, or 2.")
         if self.last_minute is not None and current_minute <= self.last_minute:
             raise ValueError("current_minute must increase on every equipment update.")
         now = float(current_minute)
         self.last_minute = now
-        mode = mode.lower()
-
-        if mode in ("off", "fan_only"):
-            self.pending_active_state = None
-            self.pending_active_started_at = None
-            self.last_reason = "off_mode" if mode == "off" else "fan_only_mode"
-            if self.actual_state in (-1, 1):
-                self.last_active_ended_at = now
-                self.last_active_mode = self.actual_state
-                self.inactive_since = now
-            actual = 0 if mode == "off" else 2
-            self.actual_state = actual
-            self.active_started_at = None
-            self._fan_block_remaining = 0.0
-            self._record_fan(actual == 2)
-            return actual
 
         self._start_due_fan_block(now)
         self.last_reason = "request_idle" if requested_state == 0 else "request_accepted"
@@ -163,18 +218,26 @@ class ThermostatEquipment:
                 self.last_reason = ("continuing_conditioning" if requested_state == self.actual_state else "minimum_active_time")
             else:
                 # End conditioning before any restart, including an opposite
-                # mode. Both the ordinary off timer and changeover timer begin
-                # at the actual shutdown, not when the thermostat requested it.
+                # mode. Both ordinary off and changeover timers begin at the
+                # actual shutdown, not when the thermostat requested it.
                 self.last_active_ended_at = now
                 self.last_active_mode = self.actual_state
                 self.inactive_since = now
                 self.active_started_at = None
-                self.last_reason = "conditioning_stopped" if requested_state == 0 else "changeover_or_restart_pending"
+                actual = 2 if requested_state == 2 else 0
+                self.last_reason = (
+                    "conditioning_stopped_for_fan" if requested_state == 2
+                    else "conditioning_stopped" if requested_state == 0
+                    else "changeover_or_restart_pending"
+                )
 
         else:
             if requested_state not in (-1, 1):
                 self.pending_active_state = None
                 self.pending_active_started_at = None
+            if requested_state == 2:
+                actual = 2
+                self.last_reason = "fan_only_request"
             if requested_state in (-1, 1) and self._can_start(requested_state, now):
                 if self.fan_on_delay > 0:
                     if self.pending_active_state != requested_state:

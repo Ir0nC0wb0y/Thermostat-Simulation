@@ -7,9 +7,11 @@ import matplotlib.pyplot as plt
 
 from .config import load_config
 from .thermostat import Thermostat
+from .thermostat_sensors import IdealSensorProvider
+from .thermostat_measurements import MeasurementSystem, TemperatureRateEstimator
 from .house import House
 from . import environments
-from .forecast import PerfectSimulationForecastProvider
+from .forecast import SimulationWeatherProvider
 from .diagnostics import (
     calculate_performance_metrics,
     format_performance_summary,
@@ -78,9 +80,24 @@ def execute_simulation_suite(
         start_attic_temp=initial_outdoor_temp,
     )
     thermostat_config = simulation_config.thermostat
+    sensor_weights = _build_sensor_weights(simulation_config)
+    sensor_provider = IdealSensorProvider(tuple(sensor_weights))
+    measurement_config = simulation_config.measurements
+    measurement_system = MeasurementSystem(
+        sensor_provider=sensor_provider,
+        sensor_weights=sensor_weights,
+        estimator=TemperatureRateEstimator(
+            passive_average_minutes=measurement_config.passive_average_minutes,
+            heating_average_minutes=measurement_config.heating_average_minutes,
+            heating_max_age_minutes=measurement_config.heating_max_age_minutes,
+            cooling_average_minutes=measurement_config.cooling_average_minutes,
+            cooling_max_age_minutes=measurement_config.cooling_max_age_minutes,
+        ),
+        acquisition_interval_minutes=measurement_config.acquisition_interval_minutes,
+    )
     thermostat = Thermostat(
         mode=thermostat_config.mode,
-        sensor_weights=_build_sensor_weights(simulation_config),
+        sensor_weights=sensor_weights,
         switching_differential_f=(
             thermostat_config.switching_differential_c * 9.0 / 5.0
         ),
@@ -119,10 +136,14 @@ def execute_simulation_suite(
     monitored_wall_solar_by_zone = {name: [] for name in house.zone_temps}
     monitored_room_flux_by_zone = {name: [] for name in house.zone_temps}
 
-    forecast_provider = PerfectSimulationForecastProvider(env_instance)
+    weather_provider = SimulationWeatherProvider(
+        env_instance, simulation_config.environment.forecast
+    )
     for minute in range(env_instance.total_minutes):
         current_env = env_instance.get_conditions(minute)
-        current_forecast = forecast_provider.get_forecast(minute)
+        current_conditions, weather_forecast = weather_provider.update(minute)
+        # Compatibility adapter for the not-yet-refactored legacy Smart mode.
+        current_forecast = weather_forecast.legacy_temperature_minutes()
 
         # Only configured thermostat sensors are passed to the controller.
         zone_readings = {
@@ -130,10 +151,15 @@ def execute_simulation_suite(
             for name in thermostat.sensor_weights
         }
 
+        measurements = measurement_system.acquire(
+            house.zone_temps, minute, thermostat.actual_state
+        )
         relay_cmd, passive_rate, calculated_avg, requested_cmd = thermostat.process_control_loop(
             minute,
-            zone_readings,
+            None,
             current_forecast,
+            measurements_snapshot=measurements,
+            current_conditions=current_conditions,
         )
         current_env["minute"] = minute
         updated_zones = house.update_physics(current_env, relay_cmd)

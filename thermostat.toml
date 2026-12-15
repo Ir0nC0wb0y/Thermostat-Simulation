@@ -24,6 +24,11 @@ cool_setpoint_f = 74.0
 [thermostat.mode.smart]
 setpoint_f = 72.0
 
+[thermostat.measurements]
+# Current house physics advances once per minute; shorter intervals require
+# a future sub-minute physics timestep.
+acquisition_interval_minutes = 1
+
 [thermostat.measurements.rates]
 # These measurements are calculated in every thermostat mode and are shared
 # by plots, logs, diagnostics, and any control algorithm that needs them.

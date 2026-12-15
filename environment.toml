@@ -1,17 +1,38 @@
 # Actual environmental conditions used by the house simulation.
-# Forecast estimates are generated separately and must not expose future actual conditions.
+# The thermostat receives outdoor information only through the weather provider.
 
 [environment]
 # Total simulated duration. The existing timeline uses 48 hours (-12h through +36h).
 duration_hours = 48
 
+# Forecast-generation errors are bounded and regenerated at each issuance.
+[environment.forecast]
+temperature_mean_offset_max_f = 3.0
+temperature_magnitude_error_max_fraction = 0.15
+temperature_peak_timing_error_max_hours = 1.5
+solar_magnitude_error_max_fraction = 0.25
+uncertainty_growth_max_fraction = 0.50
+cloud_cover_error_max_fraction = 0.20
+
+# Current observations and forecast issuance have independent schedules.
+current_conditions_interval_minutes = 30  # Allowed: 15, 30, or 60
+forecast_update_interval_hours = 3
+random_seed = 240615
+
+[environment.current_conditions_sensor]
+temperature_bias_f = 0.0
+temperature_noise_std_f = 0.15
+solar_bias_fraction = 0.0
+solar_noise_std_fraction = 0.02
+
 [environment.scenarios.florida_shoulder]
 # Representative spring shoulder-season conditions.
 date = "2026-04-15"
 solar_weather_factor = 1.0
-outdoor_temp_mean_f = 69.0
-outdoor_temp_amplitude_f = 17.0
-outdoor_temp_peak_hour = 16.0
+minimum_temperature_f = 52.0
+minimum_temperature_hour = 4.0
+maximum_temperature_f = 86.0
+maximum_temperature_hour = 16.0
 solar_peak_w_m2 = 2200.0
 solar_start_hour = 6.0
 solar_end_hour = 18.0
@@ -23,9 +44,10 @@ plot_filename = "sim_1_multisensor_shoulder.png"
 # Representative hot summer conditions.
 date = "2026-07-15"
 solar_weather_factor = 1.0
-outdoor_temp_mean_f = 85.0
-outdoor_temp_amplitude_f = 11.0
-outdoor_temp_peak_hour = 16.0
+minimum_temperature_f = 74.0
+minimum_temperature_hour = 4.0
+maximum_temperature_f = 96.0
+maximum_temperature_hour = 16.0
 solar_peak_w_m2 = 2800.0
 solar_start_hour = 6.0
 solar_end_hour = 18.0
@@ -34,13 +56,13 @@ title = "Scenario 2: Summer Burn"
 plot_filename = "sim_2_multisensor_summer.png"
 
 [environment.scenarios.winter_dip]
-# Representative winter cold snap; the solar curve is zero while the house's
-# solar-position model retains the configured diffuse-weather factor.
+# Representative winter cold snap.
 date = "2026-01-15"
 solar_weather_factor = 0.05
-outdoor_temp_mean_f = 44.5
-outdoor_temp_amplitude_f = 10.5
-outdoor_temp_peak_hour = 12.6666666667
+minimum_temperature_f = 34.0
+minimum_temperature_hour = 0.6666666667
+maximum_temperature_f = 55.0
+maximum_temperature_hour = 12.6666666667
 solar_peak_w_m2 = 0.0
 solar_start_hour = 6.0
 solar_end_hour = 18.0

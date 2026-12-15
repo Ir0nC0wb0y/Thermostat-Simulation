@@ -18,9 +18,9 @@ class EnvironmentTests(unittest.TestCase):
         scenarios = self.config.environment.scenarios
         self.assertEqual(set(scenarios), {"florida_shoulder", "summer_burn", "winter_dip"})
         self.assertEqual(self.config.environment.duration_hours, 48)
-        self.assertEqual(scenarios["florida_shoulder"].outdoor_temp_mean_f, 69.0)
-        self.assertEqual(scenarios["summer_burn"].outdoor_temp_amplitude_f, 11.0)
-        self.assertAlmostEqual(scenarios["winter_dip"].outdoor_temp_peak_hour, 12.6666666667)
+        self.assertEqual(scenarios["florida_shoulder"].minimum_temperature_f, 52.0)
+        self.assertEqual(scenarios["summer_burn"].maximum_temperature_f, 96.0)
+        self.assertAlmostEqual(scenarios["winter_dip"].maximum_temperature_hour, 12.6666666667)
 
     def test_temperature_curves_preserve_previous_scenario_extrema(self):
         duration = self.config.environment.duration_hours

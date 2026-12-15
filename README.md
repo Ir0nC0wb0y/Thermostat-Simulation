@@ -57,7 +57,7 @@ Run commands from the project root with the virtual environment activated:
 py -m src.main
 ```
 
-The simulation reads general run and output settings from `config.toml`, actual environment scenarios from `environment.toml`, thermostat behavior and measurement settings from `thermostat.toml`, and house geometry and physics settings from `house.toml`. Review these files before running to select the thermostat mode, setpoints, environment scenarios, house properties, and output options.
+The simulation reads general run and output settings from `config.toml`, actual environment scenarios from `environment.toml`, thermostat behavior and measurement settings from `thermostat.toml`, and house geometry and physics settings from `house.toml`. Review these files before running to select the thermostat mode, setpoints, environment scenarios, house properties, and output options. In `environment.toml`, each scenario specifies intuitive daily minimum/maximum outdoor temperatures and their times, along with solar intensity and daylight. The `[environment.forecast]` section configures forecast error bounds, current-condition sampling cadence, forecast refresh cadence, and the random seed. Current outdoor observation sensor error is configured separately in `[environment.current_conditions_sensor]`.
 
 By default, plots and detailed CSV logs are written beneath `output/`. If run archiving is enabled in `config.toml`, the run's plots, logs, configuration files, performance summary, and run manifest are bundled into a timestamped ZIP archive. The normal console output shows scenario progress and artifact paths. To also print house geometry diagnostics in PowerShell, run:
 
